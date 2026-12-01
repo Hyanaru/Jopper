@@ -1,0 +1,21 @@
+{
+  "name": "@jopper/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jopper/ai": "workspace:*",
+    "@jopper/autofill": "workspace:*",
+    "@jopper/connectors": "workspace:*",
+    "@jopper/db": "workspace:*",
+    "@jopper/documents": "workspace:*",
+    "@jopper/domain": "workspace:*",
+    "@jopper/scoring": "workspace:*"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Jopper Copilot",
+  "version": "0.1.0",
+  "description": "Cattura offerte e prepara la compilazione delle candidature con la tua istanza locale di Jopper. Non invia mai le candidature.",
+  "action": { "default_popup": "popup.html", "default_title": "Jopper" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"]
+}

@@ -1,0 +1,19 @@
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Local personal data: never commit
+data/
+!data/.gitkeep
+
+# Playwright
+test-results/
+playwright-report/
+
+apps/extension/dist/
+templates/

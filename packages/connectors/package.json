@@ -1,0 +1,16 @@
+{
+  "name": "@jopper/connectors",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jopper/domain": "workspace:*",
+    "cheerio": "^1.1.2"
+  }
+}

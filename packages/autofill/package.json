@@ -1,0 +1,14 @@
+{
+  "name": "@jopper/autofill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./script": "./src/script.ts",
+    "./page/copilot.js": "./page/copilot.js"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

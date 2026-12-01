@@ -1,0 +1,24 @@
+{
+  "name": "jopper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @jopper/dashboard dev",
+    "worker": "pnpm --filter @jopper/worker start",
+    "build:extension": "pnpm --filter @jopper/extension build",
+    "template:default": "pnpm --filter @jopper/documents template:default",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "e2e": "pnpm --filter @jopper/dashboard e2e"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.0"
+  }
+}

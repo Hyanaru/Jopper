@@ -1,0 +1,259 @@
+import { z } from "zod";
+import { RequirementCategory, RequirementImportance, GapClassification, Coverage, Seniority, SkillLevel } from "@jopper/domain";
+import type { PromptDefinition } from "./types";
+
+const NO_INVENTION =
+  "Regola assoluta: non inventare esperienze, aziende, titoli, date, metriche, certificazioni o competenze. " +
+  "Usa solo i fatti forniti e cita gli id delle evidenze. Se un dato manca, lascialo vuoto o segnalalo.";
+
+const PLACEHOLDERS =
+  "I dati personali del candidato sono sostituiti da segnaposto come [[FULL_NAME]] o [[EMAIL]]: mantienili identici, non tentare di indovinarli.";
+
+// ---------------------------------------------------------------------------
+// Profile normalization from imported CVs
+// ---------------------------------------------------------------------------
+
+export const NormalizedProfileOutput = z.object({
+  headline: z.string().default(""),
+  summary: z.string().default(""),
+  currentSeniority: Seniority.optional(),
+  experiences: z
+    .array(
+      z.object({
+        company: z.string(),
+        title: z.string(),
+        location: z.string().default(""),
+        start: z.string().describe("YYYY-MM"),
+        end: z.string().nullable().default(null),
+        industry: z.string().default(""),
+        description: z.string().default(""),
+        achievements: z.array(z.object({ text: z.string(), metrics: z.string().default(""), skills: z.array(z.string()).default([]) })).default([]),
+        skills: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+  education: z
+    .array(z.object({ institution: z.string(), degree: z.string().default(""), field: z.string().default(""), start: z.string().default(""), end: z.string().default("") }))
+    .default([]),
+  skills: z.array(z.object({ name: z.string(), level: SkillLevel.default("intermediate"), years: z.number().optional() })).default([]),
+  languages: z.array(z.object({ name: z.string(), level: z.enum(["A1", "A2", "B1", "B2", "C1", "C2", "native"]) })).default([]),
+  certifications: z.array(z.object({ name: z.string(), issuer: z.string().default(""), year: z.string().default("") })).default([]),
+  projects: z.array(z.object({ name: z.string(), description: z.string().default(""), url: z.string().default(""), skills: z.array(z.string()).default([]) })).default([]),
+  uncertainties: z.array(z.string()).default([]),
+});
+export type NormalizedProfileOutput = z.infer<typeof NormalizedProfileOutput>;
+
+export const normalizeProfilePrompt: PromptDefinition<{ documents: { name: string; text: string }[] }, NormalizedProfileOutput> = {
+  id: "profile.normalize",
+  version: "1",
+  system:
+    "Sei un assistente che estrae un profilo professionale strutturato da uno o più CV. " +
+    "Unisci le esperienze duplicate tra documenti diversi, separa i risultati misurabili come achievements, normalizza le date in YYYY-MM. " +
+    `${NO_INVENTION} ${PLACEHOLDERS} Elenca in 'uncertainties' tutto ciò che è ambiguo e va verificato dall'utente.`,
+  render: ({ documents }) => documents.map((d) => `### Documento: ${d.name}\n${d.text}`).join("\n\n"),
+  schema: NormalizedProfileOutput,
+  sentFields: () => ["imported_documents_text"],
+};
+
+// ---------------------------------------------------------------------------
+// Requirement extraction
+// ---------------------------------------------------------------------------
+
+export const RequirementsOutput = z.object({
+  language: z.string().describe("ISO 639-1 language of the job posting"),
+  seniority: Seniority.optional(),
+  domain: z.string().default(""),
+  requirements: z
+    .array(
+      z.object({
+        text: z.string(),
+        category: RequirementCategory,
+        importance: RequirementImportance,
+        minYears: z.number().optional(),
+      }),
+    )
+    .min(1),
+});
+export type RequirementsOutput = z.infer<typeof RequirementsOutput>;
+
+export const extractRequirementsPrompt: PromptDefinition<{ title: string; company: string; description: string }, RequirementsOutput> = {
+  id: "job.requirements",
+  version: "1",
+  system:
+    "Estrai i requisiti da una job description. Ogni requisito deve essere atomico (una competenza o condizione). " +
+    "importance='must' solo se esplicitamente richiesto; 'nice' per preferenze, plus, bonus. " +
+    "Ignora benefit e descrizione dell'azienda. Massimo 20 requisiti.",
+  render: (job) => `Titolo: ${job.title}\nAzienda: ${job.company}\n\nDescrizione:\n${job.description.slice(0, 15_000)}`,
+  schema: RequirementsOutput,
+  sentFields: () => ["job.title", "job.company", "job.description"],
+};
+
+// ---------------------------------------------------------------------------
+// Fit assessment (coverage + gap classification)
+// ---------------------------------------------------------------------------
+
+export const FitAssessmentOutput = z.object({
+  matches: z.array(
+    z.object({
+      requirementId: z.string(),
+      coverage: Coverage,
+      evidenceIds: z.array(z.string()).default([]),
+      note: z.string().default(""),
+    }),
+  ),
+  gaps: z.array(
+    z.object({
+      requirementId: z.string(),
+      classification: GapClassification,
+      rationale: z.string(),
+      transferFrom: z.array(z.string()).default([]),
+      learningPlan: z.string().default(""),
+    }),
+  ),
+  domainFit: z.number().min(0).max(1),
+  rationale: z.string(),
+});
+export type FitAssessmentOutput = z.infer<typeof FitAssessmentOutput>;
+
+export interface FitAssessmentInput {
+  job: { title: string; company: string; domain: string; seniority?: string };
+  requirements: { id: string; text: string; importance: string; category: string; minYears?: number }[];
+  candidate: { yearsOfExperience: number; seniority?: string; headline: string; industries: string[] };
+  evidence: { id: string; kind: string; text: string; skills: string[] }[];
+}
+
+export const fitAssessmentPrompt: PromptDefinition<FitAssessmentInput, FitAssessmentOutput> = {
+  id: "fit.assess",
+  version: "1",
+  system:
+    "Valuti se un candidato può coprire una posizione. Per ogni requisito indica coverage (covered/partial/gap) citando gli id delle evidenze. " +
+    "Per ogni requisito partial o gap crea una voce in 'gaps' classificandola: " +
+    "'transferable' se un'esperienza diversa ma analoga lo copre (cita gli id in transferFrom), " +
+    "'learnable_7_days' se uno sviluppatore con il background del candidato può impararlo con una settimana di full immersion (indica un piano concreto in learningPlan), " +
+    "'blocking' se richiede anni di esperienza, titoli o abilitazioni che non si colmano in una settimana, " +
+    "'unknown' se non hai informazioni sufficienti. Non essere né ottimista né pessimista: sii onesto. " +
+    `domainFit misura (0-1) l'affinità del dominio/settore. ${NO_INVENTION}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: FitAssessmentOutput,
+  sentFields: () => ["job.title", "job.company", "requirements", "profile.evidence", "profile.headline", "profile.yearsOfExperience"],
+};
+
+// ---------------------------------------------------------------------------
+// Tailored CV
+// ---------------------------------------------------------------------------
+
+export const TailoredCvOutput = z.object({
+  language: z.string(),
+  headline: z.string(),
+  summary: z.string(),
+  experiences: z.array(
+    z.object({
+      experienceId: z.string(),
+      bullets: z.array(z.object({ text: z.string(), evidenceIds: z.array(z.string()).min(1) })).max(6),
+    }),
+  ),
+  skills: z.array(z.string()).max(25),
+  projectIds: z.array(z.string()).default([]),
+});
+export type TailoredCvOutput = z.infer<typeof TailoredCvOutput>;
+
+export interface TailorCvInput {
+  job: { title: string; company: string; language: string; requirements: { id: string; text: string; importance: string }[] };
+  fitSummary: string;
+  experiences: { id: string; company: string; title: string; period: string; description: string; achievements: { id: string; text: string; metrics: string }[]; skills: string[] }[];
+  projects: { id: string; name: string; description: string }[];
+  skills: string[];
+  headline: string;
+  summary: string;
+  styleExamples: string[];
+}
+
+export const tailorCvPrompt: PromptDefinition<TailorCvInput, TailoredCvOutput> = {
+  id: "cv.tailor",
+  version: "1",
+  system:
+    "Scrivi il contenuto di un CV su misura per la posizione. Scegli e riformula i risultati più rilevanti per i requisiti, " +
+    "mettendo prima ciò che dimostra i requisiti must. Ogni bullet deve citare in evidenceIds solo id di achievement/esperienze forniti. " +
+    "Bullet concisi, verbo d'azione, impatto misurabile solo se presente nelle evidenze. " +
+    "Le esperienze si identificano con experienceId: non modificare aziende, titoli o date (li inserisce il sistema). " +
+    "Le skill devono essere scelte solo dall'elenco fornito. Scrivi nella lingua indicata in job.language. " +
+    "Imita tono e lunghezza degli esempi di stile se presenti. " +
+    `${NO_INVENTION} ${PLACEHOLDERS}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: TailoredCvOutput,
+  sentFields: () => ["job.title", "job.company", "requirements", "profile.experiences", "profile.projects", "profile.skills", "profile.summary", "cv_examples"],
+};
+
+// ---------------------------------------------------------------------------
+// Cover letter
+// ---------------------------------------------------------------------------
+
+export const CoverLetterOutput = z.object({
+  language: z.string(),
+  greeting: z.string(),
+  paragraphs: z.array(z.object({ text: z.string(), evidenceIds: z.array(z.string()).default([]) })).min(2).max(5),
+  closing: z.string(),
+});
+export type CoverLetterOutput = z.infer<typeof CoverLetterOutput>;
+
+export interface CoverLetterInput {
+  job: { title: string; company: string; language: string; description: string };
+  fitSummary: string;
+  gapsToAddress: { requirement: string; classification: string; plan: string }[];
+  evidence: { id: string; text: string }[];
+  motivationNotes: string;
+  styleExamples: string[];
+}
+
+export const coverLetterPrompt: PromptDefinition<CoverLetterInput, CoverLetterOutput> = {
+  id: "cover.letter",
+  version: "1",
+  system:
+    "Scrivi una cover letter specifica per questa azienda e posizione, 250-350 parole, senza frasi fatte " +
+    "(evita 'sono entusiasta', 'team player', 'appassionato'). Struttura: perché questa azienda/ruolo, 2 prove concrete dalle evidenze, " +
+    "come colmerai eventuali gap (onestamente, con il piano indicato), chiusura breve. " +
+    "Firma con [[FULL_NAME]]. Scrivi nella lingua indicata in job.language. " +
+    `${NO_INVENTION} ${PLACEHOLDERS}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: CoverLetterOutput,
+  sentFields: () => ["job.title", "job.company", "job.description", "profile.evidence", "fit.gaps", "motivation_notes", "cover_examples"],
+};
+
+// ---------------------------------------------------------------------------
+// Application form answers
+// ---------------------------------------------------------------------------
+
+export const FormAnswersOutput = z.object({
+  answers: z.array(
+    z.object({
+      fieldId: z.string(),
+      value: z.string(),
+      confidence: z.number().min(0).max(1),
+      needsUser: z.boolean(),
+      reason: z.string().default(""),
+    }),
+  ),
+});
+export type FormAnswersOutput = z.infer<typeof FormAnswersOutput>;
+
+export interface FormAnswersInput {
+  job: { title: string; company: string };
+  questions: { fieldId: string; label: string; type: string; options: string[]; required: boolean }[];
+  storedAnswers: { question: string; answer: string }[];
+  evidence: { id: string; text: string }[];
+  facts: Record<string, string>;
+}
+
+export const formAnswersPrompt: PromptDefinition<FormAnswersInput, FormAnswersOutput> = {
+  id: "form.answers",
+  version: "1",
+  system:
+    "Proponi risposte alle domande di un form di candidatura. Usa prima le risposte salvate dal candidato, poi i fatti e le evidenze. " +
+    "Per select/radio scegli esattamente una delle opzioni fornite. " +
+    "Imposta needsUser=true (e value vuoto se necessario) per domande legali, su dati sensibili (disabilità, etnia, salute, condanne), " +
+    "retribuzione non presente nelle risposte salvate, o quando non hai informazioni sufficienti. " +
+    `${NO_INVENTION} ${PLACEHOLDERS}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: FormAnswersOutput,
+  sentFields: () => ["job.title", "job.company", "form.questions", "profile.answers", "profile.evidence"],
+};

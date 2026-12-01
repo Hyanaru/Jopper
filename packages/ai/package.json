@@ -1,0 +1,17 @@
+{
+  "name": "@jopper/ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cursor/sdk": "^1.5.3",
+    "@jopper/domain": "workspace:*",
+    "zod": "^4.1.0"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@jopper/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "seed:demo": "tsx src/seed-demo.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@jopper/autofill": "workspace:*",
+    "@jopper/core": "workspace:*",
+    "@jopper/db": "workspace:*",
+    "@jopper/domain": "workspace:*",
+    "playwright": "^1.57.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0"
+  }
+}
