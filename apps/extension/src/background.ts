@@ -36,7 +36,7 @@ const DECISION: Record<string, string> = { apply: "Candidati", review: "Da valut
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The in-page overlay reports confirmed answers here (the popup may already be closed). */
-chrome.runtime.onMessage.addListener((msg: { kind?: string; event?: CopilotEvent; action?: RunMessage["action"]; tabId?: number; job?: CapturedJob }, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: { kind?: string; event?: CopilotEvent; action?: RunMessage["action"]; tabId?: number; job?: CapturedJob; taskId?: string; jobUrl?: string }, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
   if (msg?.kind === "jopper" && msg.event?.type === "confirmed") {
     const event = msg.event;
@@ -52,6 +52,11 @@ chrome.runtime.onMessage.addListener((msg: { kind?: string; event?: CopilotEvent
       }
     })();
     return;
+  }
+  if (msg?.kind === "jopper-watch" && msg.taskId && msg.jobUrl && (msg.action === "fit" || msg.action === "prepare")) {
+    void getConnection().then((conn) => conn && watch(conn, { taskId: msg.taskId!, jobUrl: msg.jobUrl!, action: msg.action as "fit" | "prepare" }));
+    sendResponse({ ok: true });
+    return true;
   }
   if (msg?.kind !== "jopper-run" || !msg.action || !msg.tabId) return;
   const run: RunMessage = { kind: "jopper-run", action: msg.action, tabId: msg.tabId, job: msg.job };

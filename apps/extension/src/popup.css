@@ -45,6 +45,7 @@ p { margin: 0; }
 .muted { color: var(--muted); font-size: 12px; }
 #host { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 section { display: flex; flex-direction: column; gap: 8px; }
+[hidden] { display: none !important; }
 .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 label { font-size: 12px; font-weight: 500; }
 input, select {

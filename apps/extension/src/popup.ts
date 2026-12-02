@@ -6,7 +6,7 @@ interface CopilotWindow extends Window {
     scan(): ScanResult;
     review(p: ReviewPayload): void;
     message(title: string, body: string, tone?: string): void;
-    captureJob(): { url: string; applyUrl: string; title: string; company: string; location: string; remote: string; description: string };
+    captureJob(): Promise<{ url: string; applyUrl: string; title: string; company: string; location: string; remote: string; description: string }>;
     collectJobs(): Promise<{ url: string; title: string; company: string; location: string; description: string; remote: string; easyApply: boolean }[]>;
     fillAccount(email: string, password: string): number;
     openEasyApply(): string;
@@ -134,21 +134,31 @@ $("connect").addEventListener("click", async () => {
 
 $("disconnect").addEventListener("click", async () => {
   await chrome.storage.local.remove(["token"]);
-  $("main").hidden = true;
-  $("setup").hidden = false;
-  status("");
+  $<HTMLInputElement>("token").value = "";
+  showSetup(null);
+  status("Scollegato. Il token è stato rimosso da questo browser.", "ok");
 });
 
 async function handoff(action: "fit" | "prepare" | "capture" | "match") {
+  const conn = await getConnection();
+  if (!conn) throw new Error("Estensione non collegata");
   const tab = await activeTab();
-  let job: ReturnType<CopilotWindow["__jopperCopilot"]["captureJob"]> | undefined;
-  if (action !== "match") {
-    status("Leggo la pagina...");
-    job = await inPage(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.captureJob());
-    if (!job?.description || job.description.length < 80) throw new Error("Descrizione troppo corta. Apri l'annuncio e, se serve, espandi la descrizione");
+  if (action === "match") {
+    await chrome.runtime.sendMessage({ kind: "jopper-run", action, tabId: tab.id });
+    status("Confronto la lista in background. Puoi chiudere questa finestra.", "ok", conn.server);
+    return;
   }
-  await chrome.runtime.sendMessage({ kind: "jopper-run", action, tabId: tab.id, job });
-  status("Richiesta salvata in Jopper. Puoi chiudere questa finestra: ti avviso quando finisce.", "ok", "http://127.0.0.1:3000");
+  status("Leggo l'annuncio aperto...");
+  const job = await inPage(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.captureJob());
+  if (!job?.title || job.title.length < 2) throw new Error("Non leggo il titolo. Apri l'offerta nel pannello di destra");
+  if (!job.description || job.description.length < 80) throw new Error("Descrizione troppo corta. Clicca Mostra tutto sull'annuncio e riprova");
+  const path = action === "fit" ? "/api/extension/fit" : action === "prepare" ? "/api/extension/prepare" : "/api/extension/jobs";
+  const saved = await api<{ taskId?: string; jobUrl?: string; url?: string; title?: string }>(conn, path, { body: job });
+  const jobUrl = saved.jobUrl || saved.url || conn.server;
+  if (saved.taskId && (action === "fit" || action === "prepare")) {
+    void chrome.runtime.sendMessage({ kind: "jopper-watch", taskId: saved.taskId, jobUrl, action });
+  }
+  status(`Salvata in Jopper: ${saved.title || job.title}. Puoi chiudere questa finestra.`, "ok", jobUrl);
 }
 
 $("capture").addEventListener("click", async () => {

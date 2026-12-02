@@ -7,7 +7,7 @@
  * it blocks submit events.
  */
 (function () {
-  if (window.__jopperCopilot && window.__jopperCopilot.version >= 4) return;
+  if (window.__jopperCopilot && window.__jopperCopilot.version >= 5) return;
 
   var ATTR = "data-jopper-id";
   var counter = 0;
@@ -477,7 +477,7 @@
     for (var i = 0; i < nodes.length; i++) {
       var label = text(nodes[i]);
       if (label.length > 40 || !isVisible(nodes[i])) continue;
-      if (/mostra di più|see more|show more|visualizza altro|…altro/i.test(label)) nodes[i].click();
+      if (/mostra tutto|mostra di più|see more|show more|visualizza altro|vedi altro|…\s*altro|\.\.\.\s*altro|^altro$/i.test(label)) nodes[i].click();
     }
   }
 
@@ -604,8 +604,9 @@
     return "";
   }
 
-  function captureJob() {
+  async function captureJob() {
     expandDetails();
+    await sleep(500);
     var url = location.href;
     var current = new URL(url).searchParams.get("currentJobId");
     if (/(^|\.)linkedin\.com$/.test(location.hostname) && current) {
@@ -617,9 +618,11 @@
         var data = JSON.parse(scripts[i].textContent || "");
         var items = [].concat(data && data["@graph"] ? data["@graph"] : data);
         var job = items.find(function (x) { return x && (x["@type"] === "JobPosting" || (Array.isArray(x["@type"]) && x["@type"].indexOf("JobPosting") >= 0)); });
-        if (job) {
+        if (job && htmlToText(job.description).length >= 80) {
           var loc = [].concat(job.jobLocation || [])[0];
           var addr = loc && loc.address ? loc.address : {};
+          var structured = htmlToText(job.description);
+          var visible = ((detailsRoot() && detailsRoot().innerText) || "").trim();
           return {
             url: url,
             applyUrl: externalApplyUrl() || location.href,
@@ -627,7 +630,7 @@
             company: clean(job.hiringOrganization && job.hiringOrganization.name),
             location: [addr.addressLocality, addr.addressCountry && (addr.addressCountry.name || addr.addressCountry)].filter(Boolean).join(", "),
             remote: job.jobLocationType === "TELECOMMUTE" ? "remote" : "unknown",
-            description: htmlToText(job.description),
+            description: visible.length > structured.length ? visible : structured,
           };
         }
       } catch (e) {}
@@ -665,7 +668,7 @@
   }
 
   window.__jopperCopilot = {
-    version: 4,
+    version: 5,
     scan: scan,
     fill: fill,
     review: review,
