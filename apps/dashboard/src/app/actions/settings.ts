@@ -10,7 +10,15 @@ export async function saveSettingsAction(input: unknown) {
   return runAction(async () => {
     const ctx = await getContext();
     const current = ctx.store.settings.get();
-    const parsed = AppSettings.parse({ ...(input as object), extensionToken: current.extensionToken, cvTemplatePath: current.cvTemplatePath });
+    const parsed = AppSettings.parse({
+      ...(input as object),
+      extensionToken: current.extensionToken,
+      cvTemplatePath: current.cvTemplatePath,
+      account: current.account,
+    });
+    if (parsed.ai.kind !== "none" && !/^[A-Z][A-Z0-9_]{0,40}$/.test(parsed.ai.apiKeyEnv)) {
+      throw new Error("Quel campo è il nome della variabile, CURSOR_API_KEY. La chiave va in apps/dashboard/.env.local, poi va riavviata la dashboard.");
+    }
     if (parsed.scoring.reviewThreshold > parsed.scoring.applyThreshold) throw new Error("La soglia 'da valutare' deve essere ≤ della soglia 'candidati'");
     parsed.browser.playwrightAllowlist = parsed.browser.playwrightAllowlist.filter((h) => !/linkedin\.com$/i.test(h));
     ctx.store.settings.save(parsed);
@@ -28,6 +36,24 @@ export async function rotateExtensionTokenAction(revoke = false) {
     revalidatePath("/settings");
     return token;
   });
+}
+
+/** Stores the account used to register on career sites. An empty password keeps the one already saved. */
+export async function saveAccountAction(email: string, password: string, clearPassword = false) {
+  return runAction(async () => {
+    const ctx = await getContext();
+    const clean = email.trim();
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error("Email non valida");
+    ctx.store.settings.update((s) => ({
+      ...s,
+      account: {
+        email: clean,
+        passwordEnc: clearPassword ? "" : password ? ctx.store.seal(password) : s.account.passwordEnc,
+      },
+    }));
+    ctx.store.audit.record({ actor: "user", action: "account.saved", entityType: "settings", entityId: null, details: { hasPassword: Boolean(password) && !clearPassword } });
+    revalidatePath("/settings");
+  }, "Account salvato");
 }
 
 export async function resetTemplateAction() {

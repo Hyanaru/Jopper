@@ -22,10 +22,17 @@ export interface CvTemplateData {
   languagesText: string;
   certifications: { name: string; issuer: string; year: string }[];
   projects: { name: string; description: string }[];
+  projectsIntro: string;
+  formationIntro: string;
+  languagesIntro: string;
+  language: "it" | "en";
+  profileHeading: string;
+  skillsHeading: string;
+  experienceHeading: string;
 }
 
 export const TEMPLATE_TAGS = {
-  scalars: ["fullName", "headline", "email", "phone", "location", "linkedin", "github", "website", "summary", "targetRole", "targetCompany", "skills", "languagesText"],
+  scalars: ["fullName", "headline", "email", "phone", "location", "linkedin", "github", "website", "summary", "targetRole", "targetCompany", "skills", "languagesText", "projectsIntro", "formationIntro", "languagesIntro", "profileHeading", "skillsHeading", "experienceHeading"],
   loops: {
     experiences: ["title", "company", "location", "period", "bullets"],
     bullets: ["text"],

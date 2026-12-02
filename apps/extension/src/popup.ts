@@ -7,6 +7,10 @@ interface CopilotWindow extends Window {
     review(p: ReviewPayload): void;
     message(title: string, body: string, tone?: string): void;
     captureJob(): { url: string; applyUrl: string; title: string; company: string; location: string; remote: string; description: string };
+    collectJobs(): Promise<{ url: string; title: string; company: string; location: string; description: string; remote: string; easyApply: boolean }[]>;
+    fillAccount(email: string, password: string): number;
+    openEasyApply(): string;
+    clickContinue(): string;
   };
 }
 
@@ -39,10 +43,21 @@ async function activeTab() {
   return tab as chrome.tabs.Tab & { id: number; url: string };
 }
 
-async function inject<T>(tabId: number, func: () => T): Promise<T> {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["copilot.js"] });
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func });
-  return res?.result as T;
+interface FrameResult<T> {
+  frameId: number;
+  result: T;
+}
+
+async function inject<T>(tabId: number, func: () => T, allFrames = false): Promise<FrameResult<T>[]> {
+  await chrome.scripting.executeScript({ target: { tabId, allFrames }, files: ["copilot.js"] });
+  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames }, func });
+  return results.map((r) => ({ frameId: r.frameId, result: r.result as T }));
+}
+
+async function inPage<T>(tabId: number, func: () => T): Promise<T> {
+  const [first] = await inject(tabId, func);
+  if (!first) throw new Error("Non riesco a leggere la pagina. Ricarica l'annuncio e riprova");
+  return first.result;
 }
 
 async function loadApplications(conn: Connection, tabUrl: string) {
@@ -77,31 +92,43 @@ async function showMain(conn: Connection) {
   if (tab) await loadApplications(conn, tab.url).catch((e: Error) => status(e.message, "err"));
 }
 
+function showSetup(conn: Connection | null) {
+  $("setup").hidden = false;
+  $("main").hidden = true;
+  if (!conn) return;
+  $<HTMLInputElement>("server").value = conn.server;
+  $<HTMLInputElement>("token").value = conn.token;
+}
+
 async function init() {
   const conn = await getConnection();
   if (!conn) {
-    $("setup").hidden = false;
+    showSetup(null);
     return;
   }
   try {
     await api(conn, "/api/extension/status");
     await showMain(conn);
   } catch (e) {
-    $("setup").hidden = false;
-    $<HTMLInputElement>("server").value = conn.server;
-    status(`Dashboard non raggiungibile: ${(e as Error).message}`, "err");
+    showSetup(conn);
+    status(`Token conservato, dashboard non collegata: ${(e as Error).message}`, "err");
   }
 }
 
 $("connect").addEventListener("click", async () => {
   const conn = { server: $<HTMLInputElement>("server").value.trim() || DEFAULT_SERVER, token: $<HTMLInputElement>("token").value.trim() };
+  if (!conn.token) {
+    status("Incolla il token di Impostazioni, Estensione", "err");
+    return;
+  }
+  await saveConnection(conn);
   try {
     await api(conn, "/api/extension/status");
-    await saveConnection(conn);
-    status("Collegato", "ok");
+    status("Collegato. Il token resta salvato in questo browser.", "ok");
     await showMain(conn);
   } catch (e) {
-    status((e as Error).message, "err");
+    showSetup(conn);
+    status(`Token salvato, ma rifiutato: ${(e as Error).message}`, "err");
   }
 });
 
@@ -112,17 +139,23 @@ $("disconnect").addEventListener("click", async () => {
   status("");
 });
 
+async function handoff(action: "fit" | "prepare" | "capture" | "match") {
+  const tab = await activeTab();
+  let job: ReturnType<CopilotWindow["__jopperCopilot"]["captureJob"]> | undefined;
+  if (action !== "match") {
+    status("Leggo la pagina...");
+    job = await inPage(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.captureJob());
+    if (!job?.description || job.description.length < 80) throw new Error("Descrizione troppo corta. Apri l'annuncio e, se serve, espandi la descrizione");
+  }
+  await chrome.runtime.sendMessage({ kind: "jopper-run", action, tabId: tab.id, job });
+  status("Richiesta salvata in Jopper. Puoi chiudere questa finestra: ti avviso quando finisce.", "ok", "http://127.0.0.1:3000");
+}
+
 $("capture").addEventListener("click", async () => {
   const button = $<HTMLButtonElement>("capture");
   button.disabled = true;
   try {
-    const conn = (await getConnection())!;
-    const tab = await activeTab();
-    status("Lettura della pagina...");
-    const job = await inject(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.captureJob());
-    if (!job?.description || job.description.length < 80) throw new Error("Descrizione non trovata: apri il dettaglio dell'offerta (su LinkedIn espandi \"Mostra di più\")");
-    const res = await api<{ jobId: string; created: boolean; url: string }>(conn, "/api/extension/jobs", { body: job });
-    status(res.created ? `Salvata: ${job.title}` : "Già presente, aggiornata", "ok", res.url);
+    await handoff("capture");
   } catch (e) {
     status((e as Error).message, "err");
   } finally {
@@ -130,33 +163,119 @@ $("capture").addEventListener("click", async () => {
   }
 });
 
-$("fill").addEventListener("click", async () => {
+async function fillApplication(applicationId: string) {
   const button = $<HTMLButtonElement>("fill");
-  const applicationId = $<HTMLSelectElement>("application").value;
-  if (!applicationId) return;
   button.disabled = true;
   try {
     const conn = (await getConnection())!;
     const tab = await activeTab();
     status("Analisi del form...");
-    const scan = await inject(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.scan());
+    const frames = await inject(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.scan(), true);
+    const best = frames.filter((f) => f.result).sort((a, b) => b.result.fields.length - a.result.fields.length)[0];
+    const scan = best?.result;
+    if (!scan) throw new Error("Non riesco a leggere il form. Ricarica la pagina e riprova");
     if (scan.blockers.length) {
       await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
+        target: { tabId: tab.id, frameIds: [best.frameId] },
         func: (b: string[]) => (window as unknown as CopilotWindow).__jopperCopilot.message("Serve il tuo intervento", b.includes("login") ? "Accedi tu, poi riprova." : "Risolvi tu il CAPTCHA, poi riprova.", "warn"),
         args: [scan.blockers],
       });
       throw new Error("Pagina bloccata da login o CAPTCHA");
     }
-    if (!scan.fields.length) throw new Error("Nessun campo trovato: apri il form (es. Candidatura semplice) e riprova");
+    if (!scan.fields.length) throw new Error("Nessun campo trovato: apri Candidatura semplice oppure la pagina aziendale e riprova");
     status(`Proposte per ${scan.fields.length} campi...`);
     const payload = await api<ReviewPayload>(conn, `/api/extension/applications/${applicationId}/propose`, { body: { fields: scan.fields, pageUrl: scan.url } });
     await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId: tab.id, frameIds: [best.frameId] },
       func: (p: ReviewPayload) => (window as unknown as CopilotWindow).__jopperCopilot.review(p),
       args: [payload],
     });
-    status("Verifica le proposte nella pagina, poi premi tu Invia.", "ok");
+    const hasFile = scan.fields.some((f) => f.type === "file");
+    status(hasFile ? "Controlla i campi. Il CV va allegato da te: il browser non permette all'estensione di scegliere il file." : "Controlla i campi, poi premi Avanti. L'invio finale resta a te.", "ok");
+  } catch (e) {
+    status((e as Error).message, "err");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("fill").addEventListener("click", () => {
+  const applicationId = $<HTMLSelectElement>("application").value;
+  if (!applicationId) {
+    status("Nessuna candidatura pronta. Premi prima Prepara e compila", "err");
+    return;
+  }
+  void fillApplication(applicationId);
+});
+
+$("account").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("account");
+  button.disabled = true;
+  try {
+    const conn = (await getConnection())!;
+    const tab = await activeTab();
+    const creds = await api<{ email: string; password: string }>(conn, "/api/extension/account");
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["copilot.js"] });
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: (email: string, password: string) => (window as unknown as CopilotWindow).__jopperCopilot.fillAccount(email, password),
+      args: [creds.email, creds.password],
+    });
+    const filled = Number(res?.result ?? 0);
+    if (!filled) throw new Error("Non vedo campi email o password in questa pagina");
+    status(`Inseriti ${filled} campi. Controlla e premi tu Registrati o Accedi.`, "ok");
+  } catch (e) {
+    status((e as Error).message, "err");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("fit").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("fit");
+  button.disabled = true;
+  try {
+    await handoff("fit");
+  } catch (e) {
+    status((e as Error).message, "err");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("match").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("match");
+  button.disabled = true;
+  try {
+    await handoff("match");
+  } catch (e) {
+    status((e as Error).message, "err");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("prepare").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("prepare");
+  button.disabled = true;
+  try {
+    await handoff("prepare");
+  } catch (e) {
+    status((e as Error).message, "err");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("next").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("next");
+  button.disabled = true;
+  try {
+    const tab = await activeTab();
+    const label = await inPage(tab.id, () => (window as unknown as CopilotWindow).__jopperCopilot.clickContinue());
+    if (!label) throw new Error("Non trovo Avanti. Se il pulsante dice Invia, quello lo premi tu");
+    await new Promise((r) => setTimeout(r, 1000));
+    status(`Ho premuto "${label}". Se compaiono nuovi campi, premi Compila i campi visibili.`, "ok");
   } catch (e) {
     status((e as Error).message, "err");
   } finally {

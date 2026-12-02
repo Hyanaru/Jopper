@@ -1,4 +1,4 @@
-import { discoverForSearch, dueSearches, evaluateAndStore, importJobUrl, type JopperContext } from "@jopper/core";
+import { discoverForSearch, dueSearches, evaluateAndStore, importJobUrl, prepareStoredApplication, type JopperContext } from "@jopper/core";
 import type { Task } from "@jopper/domain";
 
 export interface Logger {
@@ -43,7 +43,13 @@ export async function handleTask(ctx: JopperContext, task: Task, log: Logger): P
       if (ctx.store.profile.current() === null) return { skipped: "no profile" };
       const report = await evaluateAndStore(ctx, jobId);
       log.info(`Valutata ${job.title} @ ${job.company}: ${report.decision} (${Math.round(report.scores.total * 100)})`);
-      return { decision: report.decision, total: report.scores.total };
+      return { decision: report.decision, total: report.scores.total, title: job.title, company: job.company };
+    }
+    case "prepare_application": {
+      const jobId = String(task.payload.jobId ?? "");
+      const result = await prepareStoredApplication(ctx, jobId);
+      log.info(`Preparata ${result.title} @ ${result.company}: ${result.decision}`);
+      return result;
     }
     default:
       throw new Error(`Task non gestito qui: ${task.type}`);

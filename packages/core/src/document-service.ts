@@ -7,10 +7,14 @@ import {
   convertDocxToPdf,
   coverLetterFromText,
   coverLetterToText,
+  cvToHtml,
+  htmlToPdf,
+  proseToHtml,
   createCoverLetterDocx,
   createDefaultCvTemplate,
+  createReferenceCvTemplate,
   cvToMarkdown,
-  detectLanguage,
+  cvLanguage,
   heuristicTailoredCv,
   inspectTemplate,
   qualityReport,
@@ -68,7 +72,7 @@ function slug(v: string) {
     .slice(0, 40);
 }
 
-async function writeFiles(dir: string, base: string, docx: Buffer, markdown: string): Promise<{ files: DocumentArtifact["files"]; pdfNote: string | null }> {
+async function writeFiles(dir: string, base: string, docx: Buffer, markdown: string, html?: string): Promise<{ files: DocumentArtifact["files"]; pdfNote: string | null }> {
   const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
   const docxPath = path.join(dir, `${base}.docx`);
   const mdPath = path.join(dir, `${base}.md`);
@@ -80,34 +84,50 @@ async function writeFiles(dir: string, base: string, docx: Buffer, markdown: str
   ];
   let pdfNote: string | null = null;
   try {
-    const pdf = await convertDocxToPdf(docxPath);
-    if ("reason" in pdf) pdfNote = pdf.reason;
-    else files.push({ format: "pdf", path: pdf.path, sha256: sha(readFileSync(pdf.path)) });
+    const pdfPath = path.join(dir, `${base}.pdf`);
+    const pdf = html ? await htmlToPdf(html, pdfPath) : await convertDocxToPdf(docxPath);
+    const produced = "reason" in pdf ? (html ? await convertDocxToPdf(docxPath) : pdf) : pdf;
+    if ("reason" in produced) pdfNote = produced.reason;
+    else files.push({ format: "pdf", path: produced.path, sha256: sha(readFileSync(produced.path)) });
   } catch (err) {
     pdfNote = `PDF non generato: ${(err as Error).message}`;
   }
   return { files, pdfNote };
 }
 
-function jobLanguage(job: Job) {
-  return job.language || detectLanguage(`${job.title}\n${job.description}`);
+function safeInspect(buffer: Buffer) {
+  try {
+    return inspectTemplate(buffer);
+  } catch {
+    return { tags: [] as string[], unknownTags: [] as string[], missingRequired: ["fullName", "experiences"], valid: false };
+  }
+}
+
+function jobLanguage(job: Job): "it" | "en" {
+  return cvLanguage(`${job.title}\n${job.description}`);
 }
 
 async function renderCv(ctx: JopperContext, applicationId: string, cv: TailoredCv, issues: string[], meta: { aiProvider: string | null; promptVersion: string | null }) {
   const { job, report } = load(ctx, applicationId);
   const { profile } = ctx.profile();
   const data = buildCvTemplateData(profile, cv, job);
-  const template = await resolveCvTemplate(ctx);
-  const inspection = inspectTemplate(template.buffer);
-  if (inspection.missingRequired.length) throw new Error(`Template CV non valido, mancano i tag: ${inspection.missingRequired.join(", ")}`);
+  let template = await resolveCvTemplate(ctx);
+  let inspection = safeInspect(template.buffer);
+  let replacedInvalid = false;
+  if (!inspection.valid) {
+    template = { buffer: await createReferenceCvTemplate(), source: "default" };
+    inspection = inspectTemplate(template.buffer);
+    replacedInvalid = true;
+  }
   const docx = renderDocxTemplate(template.buffer, data);
   const markdown = cvToMarkdown(data);
   const version = ctx.store.documents.nextVersion(applicationId, "cv");
   const base = `CV_${slug(profile.identity.fullName || "candidato")}_${slug(job.company)}_v${version}`;
-  const { files, pdfNote } = await writeFiles(applicationDir(ctx, applicationId), base, docx, markdown);
+  const { files, pdfNote } = await writeFiles(applicationDir(ctx, applicationId), base, docx, markdown, cvToHtml(data));
   const quality = qualityReport({ text: markdown, report, exampleTexts: styleExamples(ctx, "cv_example"), validationIssues: issues });
   if (inspection.unknownTags.length) quality.warnings.push(`Tag sconosciuti nel template (lasciati vuoti): ${inspection.unknownTags.join(", ")}`);
-  if (template.source === "default") quality.warnings.push("Usato il template predefinito: carica il tuo template in Profilo > Importa documenti");
+  if (replacedInvalid) quality.warnings.push("Il file caricato non è un template con segnaposto: usato il layout del CV di riferimento (profilo, competenze, esperienza, progetti, formazione, lingue)");
+  else if (template.source === "default") quality.warnings.push("Usato il template predefinito: carica il tuo template in Profilo > Importa documenti");
   if (pdfNote) quality.warnings.push(pdfNote);
   const artifact: DocumentArtifact = {
     id: newId("doc"),
@@ -160,6 +180,7 @@ export async function generateCv(ctx: JopperContext, applicationId: string): Pro
     styleExamples: styleExamples(ctx, "cv_example"),
   });
   const { value, issues } = validateTailoredCv(result.output, profile);
+  value.language = language;
   return renderCv(ctx, applicationId, value, issues, { aiProvider: result.provider, promptVersion: result.promptVersion });
 }
 
@@ -187,7 +208,7 @@ async function renderCoverLetter(ctx: JopperContext, applicationId: string, cont
   const text = coverLetterToText(content);
   const version = ctx.store.documents.nextVersion(applicationId, "cover_letter");
   const base = `CoverLetter_${slug(id.fullName || "candidato")}_${slug(job.company)}_v${version}`;
-  const { files, pdfNote } = await writeFiles(applicationDir(ctx, applicationId), base, docx, text);
+  const { files, pdfNote } = await writeFiles(applicationDir(ctx, applicationId), base, docx, text, proseToHtml(id.fullName || "Lettera", text));
   const quality = qualityReport({ text, report, exampleTexts: styleExamples(ctx, "cover_example"), validationIssues: issues });
   if (pdfNote) quality.warnings.push(pdfNote);
   const artifact: DocumentArtifact = {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AiGateway, MockProvider, Redactor } from "@jopper/ai";
 import { ScoringConfig } from "@jopper/domain";
-import { decide, evaluateJob, hardFilter, heuristicRequirements, requirementValue } from "../src";
+import { decide, evaluateJob, hardFilter, heuristicRequirements, requirementValue, triageCard } from "../src";
 import { job, profile } from "./fixtures";
 
 const config = ScoringConfig.parse({});
@@ -17,6 +17,19 @@ describe("hardFilter", () => {
     expect(hardFilter(job({ location: "Roma" }), profile).failures[0]?.rule).toBe("location");
     const usOnly = { ...profile, preferences: { ...profile.preferences, constraints: { ...profile.preferences.constraints, workAuthorizationCountries: ["IT", "EU"] } } };
     expect(hardFilter(job({ description: "You must be authorized to work in the United States." }), usOnly).failures.map((f) => f.rule)).toContain("work_authorization");
+  });
+});
+
+describe("triageCard", () => {
+  it("opens a card that shares a skill and skips one that only shares generic words", () => {
+    expect(triageCard(profile, { title: "Backend Engineer, Go", company: "Acme", location: "Milano", remote: "remote" }).open).toBe(true);
+    expect(triageCard(profile, { title: "Retail Store Manager", company: "Acme", location: "Milano", remote: "remote" }).open).toBe(false);
+  });
+
+  it("skips a card blocked by a hard constraint even when the title matches", () => {
+    const result = triageCard(profile, { title: "Senior Backend Engineer Go", company: "EvilCorp", location: "Milano", remote: "remote" });
+    expect(result.open).toBe(false);
+    expect(result.reasons[0]).toMatch(/EvilCorp/);
   });
 });
 

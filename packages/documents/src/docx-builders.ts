@@ -20,6 +20,61 @@ function line(text: string, opts: { bold?: boolean; size?: number; color?: strin
   });
 }
 
+/**
+ * DOCX with the same section order as the reference CV:
+ * header, profilo, competenze, esperienza, progetti, formazione e certificazioni, lingue.
+ * The tags are what the generator fills; the PDF itself cannot be the template.
+ */
+export async function createReferenceCvTemplate(): Promise<Buffer> {
+  const doc = new Document({
+    styles: { default: { document: { run: { font: FONT, size: 21 } } } },
+    sections: [
+      {
+        properties: { page: { margin: { top: 640, bottom: 640, left: 780, right: 780 } } },
+        children: [
+          new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: "{fullName}", bold: true, size: 40, font: FONT })] }),
+          line("{headline}", { size: 22, color: ACCENT, after: 40 }),
+          line("{email}  ·  {phone}  ·  {linkedin}", { size: 18, color: "52525B" }),
+          line("{location}", { size: 18, color: "52525B", after: 160 }),
+          heading("{profileHeading}"),
+          line("{summary}", { after: 80 }),
+          heading("{skillsHeading}"),
+          line("{skills}", { after: 80 }),
+          heading("{experienceHeading}"),
+          line("{#experiences}"),
+          new Paragraph({
+            spacing: { before: 160, after: 20 },
+            children: [new TextRun({ text: "{title}  {company}", bold: true, size: 22, font: FONT })],
+          }),
+          line("{location}", { size: 18, color: "52525B", italics: true }),
+          line("{period}", { size: 18, color: "52525B", after: 40 }),
+          line("{#bullets}"),
+          line("{text}", { bullet: true }),
+          line("{/bullets}"),
+          line("{/experiences}"),
+          line("{projectsIntro}", { bold: true, size: 22, color: ACCENT, after: 80 }),
+          line("{#projects}"),
+          line("{name}", { bold: true, after: 20 }),
+          line("{description}", { after: 80 }),
+          line("{/projects}"),
+          line("{formationIntro}", { bold: true, size: 22, color: ACCENT, after: 80 }),
+          line("{#education}"),
+          line("{degree} {field}, {institution} ({period})"),
+          line("{/education}"),
+          line("{#certifications}"),
+          line("{name}, {issuer} {year}"),
+          line("{/certifications}"),
+          line("{languagesIntro}", { bold: true, size: 22, color: ACCENT, after: 80 }),
+          line("{#languages}"),
+          line("{name}: {level}"),
+          line("{/languages}"),
+        ],
+      },
+    ],
+  });
+  return Buffer.from(await Packer.toBuffer(doc));
+}
+
 /** A clean single-column ATS-friendly CV template using the documented tag contract. */
 export async function createDefaultCvTemplate(): Promise<Buffer> {
   const doc = new Document({
@@ -32,9 +87,9 @@ export async function createDefaultCvTemplate(): Promise<Buffer> {
           line("{headline}", { size: 22, color: ACCENT, after: 60 }),
           line("{location} · {email} · {phone}", { size: 18, color: "52525B" }),
           line("{linkedin}  {github}  {website}", { size: 18, color: "52525B", after: 120 }),
-          heading("Profilo"),
+          heading("{profileHeading}"),
           line("{summary}", { after: 80 }),
-          heading("Esperienza"),
+          heading("{experienceHeading}"),
           line("{#experiences}"),
           new Paragraph({
             spacing: { before: 120, after: 20 },
@@ -49,13 +104,13 @@ export async function createDefaultCvTemplate(): Promise<Buffer> {
           line("{text}", { bullet: true }),
           line("{/bullets}"),
           line("{/experiences}"),
-          heading("Competenze"),
+          heading("{skillsHeading}"),
           line("{skills}"),
-          heading("Formazione"),
+          heading("{formationIntro}"),
           line("{#education}"),
           line("{degree} {field} — {institution} ({period})"),
           line("{/education}"),
-          heading("Lingue"),
+          heading("{languagesIntro}"),
           line("{languagesText}"),
           line("{#certifications}"),
           line("{name} · {issuer} {year}"),

@@ -113,3 +113,66 @@ pnpm e2e
 ```
 
 `pnpm e2e` avvia la dashboard su un database temporaneo e percorre profilo, offerte, valutazione, documenti, checklist e impostazioni. I test del browser assistito stanno in `apps/worker` e usano una pagina fixture locale, non un sito reale.
+
+## Funzionalità da testare
+
+I test automatici coprono regole, connettori su risposte finte e un giro della dashboard con dati demo. Queste prove vanno fatte a mano, con il tuo profilo e con pagine vere. Tieni il worker acceso (`pnpm worker`) per ricerche, import e compilazione Playwright.
+
+### Profilo
+
+- Creare il profilo dall'editor e salvarlo: esperienze, risultati con metriche, skill, lingue, vincoli (località, remote, autorizzazione al lavoro, retribuzione minima).
+- Importare un PDF e un DOCX dal vault, rivedere la proposta e approvarla. Controllare che date, aziende e risultati coincidano con il file.
+- Salvare una seconda versione e verificare che la storia in **Profilo → Versioni** mostri entrambe.
+- Aggiungere una risposta ricorrente (per esempio preavviso o retribuzione) e ritrovarla proposta in un form successivo.
+
+### Ricerca e import
+
+- Creare una ricerca Greenhouse, una Lever e una SmartRecruiters con parole chiave, località ed esclusioni. Controllare che il worker accodi la ricerca e che le offerte compaiano deduplicate.
+- Ripetere la stessa ricerca e verificare che un annuncio già presente non venga duplicato.
+- Con `ADZUNA_APP_ID` e `ADZUNA_APP_KEY`, eseguire una ricerca Adzuna e controllare paese, età massima dell'annuncio e filtri remote.
+- Incollare un URL Greenhouse, Lever o SmartRecruiters e verificare titolo, azienda, sede e descrizione.
+- Incollare un URL LinkedIn e verificare che Jopper chieda la cattura dall'estensione, senza scaricare la pagina da solo.
+- Incollare una career page generica consentita da `robots.txt` e una pagina esclusa da `robots.txt`.
+- Spegnere il worker a metà di un task e riavviarlo: il task interrotto deve tornare in coda.
+
+### Valutazione
+
+- Su un'offerta copribile, leggere il fit report: ogni requisito `covered` cita un'evidenza del profilo; i gap sono `blocking`, `transferable`, `learnable_7_days` o `unknown`.
+- Su un'offerta fuori dai vincoli (paese, lingua, seniority, retribuzione), verificare il motivo del blocco e l'assenza di una proposta `apply`.
+- Cambiare una soglia in Impostazioni, rivalutare e controllare che decisione e punteggi cambino in modo coerente.
+- Con il provider AI acceso, aprire **Registro AI** e verificare che nome, email e telefono compaiano come placeholder nel payload inviato.
+- Con il provider spento, verificare che la valutazione usi comunque l'estrazione euristica.
+
+### Documenti
+
+- Caricare il proprio template DOCX e controllare l'esito dell'ispezione (segnaposto riconosciuti o mancanti).
+- Generare il CV, revisionare una frase, approvarlo e scaricare DOCX e, se LibreOffice è installato, PDF.
+- Generare la cover letter con una nota di motivazione, rifiutarne una versione e rigenerarla.
+- Verificare che il testo finale contenga i dati anagrafici veri e che il report di qualità segnali requisiti obbligatori non citati.
+- Tentare la compilazione senza CV approvato e verificare che venga rifiutata.
+
+### Compilazione assistita
+
+- Dall'estensione, con token generato in Impostazioni: catturare l'offerta della scheda attiva e vederla in **Offerte**.
+- Sulla stessa scheda, chiedere la proposta di compilazione: i campi anagrafici arrivano dal profilo, i campi incerti restano vuoti, l'invio resta a te.
+- Revocare il token e verificare che l'estensione riceva 401.
+- Avviare Playwright su un career site in allowlist (Greenhouse, Lever o SmartRecruiters): il browser è visibile, si ferma su login e CAPTCHA, compila solo i valori confermati e lascia il pulsante di invio intatto.
+- Avviare Playwright su un host fuori allowlist e su un URL LinkedIn: la sessione deve rifiutare l'URL prima di aprire la pagina.
+- Dopo l'invio manuale, aggiornare lo stato a `submitted` e poi a `interview`, `offer` o `rejected`.
+
+### Dati e privacy
+
+- Esportare il JSON in chiaro e il backup cifrato, ripristinare il backup su una cartella `JOPPER_DATA_DIR` vuota e controllare profilo, offerte e impostazioni.
+- Provare una passphrase errata e verificare il rifiuto.
+- Eliminare tutti i dati digitando la conferma e controllare che database, vault e documenti siano spariti.
+
+## Funzionalità da implementare
+
+L'MVP copre profilo, quattro fonti, fit, documenti e compilazione supervisionata. Restano questi lavori, in ordine di utilità.
+
+1. **Crawler sulle career page in allowlist.** `browser.crawlAllowlist` è salvato nelle impostazioni e oggi non viene letto. La ricerca schedulata usa solo le API di Greenhouse, Lever, SmartRecruiters e Adzuna. Manca il giro periodico sui domini che autorizzi, con rispetto di `robots.txt` e fetch di una pagina alla volta.
+2. **Ripristino di una versione del profilo.** La storia mostra numero, nota e data. Manca l'azione per rendere corrente una versione precedente.
+3. **Altri ATS, dopo le prime ricerche reali.** Ashby, Workday, Teamtailor e Personio compaiono spesso nelle career page europee e non hanno un connettore. Si aggiungono quando un'azienda target usa uno di questi, con lo stesso schema degli adapter attuali: elenco pubblico, dettaglio, deduplica.
+4. **Adattatori di compilazione calibrati sui form veri.** Playwright e l'estensione sono provati su pagine fixture. Il primo giro su Greenhouse, Lever, SmartRecruiters e LinkedIn Easy Apply va usato per registrare i passi che falliscono (campi custom, upload, pagine successive, iframe) e coprirli con un adapter per sito, sempre con lo stop prima dell'invio.
+5. **Follow-up della candidatura.** Gli stati `submitted`, `interview`, `offer` e `rejected` esistono. Mancano data del colloquio, promemoria locale e una vista delle candidature in attesa di ricontatto.
+6. **Retrieval semantico, solo se il corpus cresce.** Finché il profilo sta in un indice di evidenze e le offerte in FTS5, un vector store aggiunge poco. Va introdotto quando CV di esempio, note e risposte ricorrenti superano quello che il matching lessicale riesce a citare con precisione.

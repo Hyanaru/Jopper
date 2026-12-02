@@ -6,6 +6,11 @@ const MARKERS: Record<string, string[]> = {
   es: ["y", "con", "los", "las", "para", "experiencia", "nuestro", "equipo", "puesto"],
 };
 
+/** CV and cover letter language: Italian only when the posting is predominantly Italian. */
+export function cvLanguage(text: string): "it" | "en" {
+  return detectLanguage(text) === "it" ? "it" : "en";
+}
+
 export function detectLanguage(text: string): string {
   const words = text.toLowerCase().match(/[a-zàèéìòùäöüßç]+/g) ?? [];
   const counts = new Map<string, number>();

@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
-import { findSoffice, inspectTemplate } from "@jopper/documents";
+import { inspectTemplate, pdfEngineAvailable } from "@jopper/documents";
 import { PII_FIELDS } from "@jopper/domain";
 import { PageHeader } from "@/components/page-header";
 import { AiCallLog } from "@/components/settings/ai-call-log";
 import { DataControls } from "@/components/settings/data-controls";
 import { ExtensionCard } from "@/components/settings/extension-card";
+import { AccountCard } from "@/components/settings/account-card";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getContext } from "@/lib/server";
@@ -37,13 +38,14 @@ export default async function SettingsPage() {
           <TabsTrigger value="ai-log">Registro AI</TabsTrigger>
           <TabsTrigger value="data">Dati</TabsTrigger>
         </TabsList>
-        <TabsContent value="general" className="mt-6">
+        <TabsContent value="general" className="mt-6 space-y-6">
+          <AccountCard email={settings.account?.email ?? ""} hasPassword={Boolean(settings.account?.passwordEnc)} />
           <SettingsForm
             initial={settings}
             piiFields={[...PII_FIELDS]}
             envStatus={envStatus}
             template={template}
-            pdfAvailable={Boolean(findSoffice())}
+            pdfAvailable={pdfEngineAvailable()}
           />
         </TabsContent>
         <TabsContent value="extension" className="mt-6">

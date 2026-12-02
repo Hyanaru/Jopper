@@ -18,6 +18,6 @@ await build({
   logLevel: "info",
 });
 
-for (const file of ["manifest.json", "popup.html", "popup.css"]) copyFileSync(path.join(root, "src", file), path.join(out, file));
+for (const file of ["manifest.json", "popup.html", "popup.css", "icon.png"]) copyFileSync(path.join(root, "src", file), path.join(out, file));
 copyFileSync(path.join(root, "../../packages/autofill/page/copilot.js"), path.join(out, "copilot.js"));
 console.log(`Estensione pronta in ${out} — caricala da chrome://extensions (Modalità sviluppatore > Carica estensione non pacchettizzata)`);

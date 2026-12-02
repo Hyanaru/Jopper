@@ -1,5 +1,5 @@
 import { normalizeProfilePrompt, type NormalizedProfileOutput } from "@jopper/ai";
-import { guessContacts, type VaultDocument, type VaultDocumentKind } from "@jopper/documents";
+import { expandArchives, guessContacts, type VaultDocument, type VaultDocumentKind } from "@jopper/documents";
 import { CandidateProfile, newId, type Experience } from "@jopper/domain";
 import type { JopperContext } from "./context";
 
@@ -12,7 +12,7 @@ export interface ProfileProposal {
 
 export async function importVaultDocuments(ctx: JopperContext, files: { name: string; data: Buffer }[], kind: VaultDocumentKind): Promise<VaultDocument[]> {
   const imported: VaultDocument[] = [];
-  for (const file of files) {
+  for (const file of expandArchives(files)) {
     const doc = await ctx.vault.import(file.name, file.data, kind);
     ctx.store.audit.record({ actor: "user", action: "vault.imported", entityType: "vault_document", entityId: doc.id, details: { name: doc.name, kind } });
     imported.push(doc);

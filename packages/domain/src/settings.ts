@@ -54,6 +54,13 @@ export const AppSettings = z.object({
     .default({ appIdEnv: "ADZUNA_APP_ID", appKeyEnv: "ADZUNA_APP_KEY" }),
   cvTemplatePath: z.string().nullable().default(null),
   extensionToken: z.string().nullable().default(null),
+  /** Login/registration identity. The password is AES-GCM ciphertext, never the clear value. */
+  account: z
+    .object({
+      email: z.string().default(""),
+      passwordEnc: z.string().default(""),
+    })
+    .default({ email: "", passwordEnc: "" }),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 

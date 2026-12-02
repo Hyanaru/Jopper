@@ -9,6 +9,7 @@ export interface TailoredCv {
   summary: string;
   experiences: { experienceId: string; bullets: { text: string; evidenceIds: string[] }[] }[];
   skills: string[];
+  projects: { projectId: string; name: string; description: string }[];
   projectIds: string[];
 }
 
@@ -21,7 +22,7 @@ export interface ValidationResult<T> {
  * Enforces the no-invention rule on AI output: unknown experiences are dropped, bullets must cite evidence
  * belonging to their experience, and skills must exist in the profile.
  */
-export function validateTailoredCv(output: TailoredCvOutput, profile: CandidateProfile): ValidationResult<TailoredCv> {
+export function validateTailoredCv(output: TailoredCvOutput & { projects?: TailoredCvOutput["projects"]; projectIds?: string[] }, profile: CandidateProfile): ValidationResult<TailoredCv> {
   const issues: string[] = [];
   const evidence = buildEvidenceIndex(profile);
   const bySource = new Map<string, Set<string>>();
@@ -65,8 +66,35 @@ export function validateTailoredCv(output: TailoredCvOutput, profile: CandidateP
     if (!canonical) issues.push(`Skill non presente nel profilo rimossa: ${s}`);
     else if (!skills.includes(canonical)) skills.push(canonical);
   }
-  const projectIds = output.projectIds.filter((id) => profile.projects.some((p) => p.id === id));
-  return { value: { language: output.language, headline: output.headline, summary: output.summary, experiences, skills, projectIds }, issues };
+  const projects = selectedProjects(output, profile, issues);
+  return { value: { language: output.language, headline: output.headline, summary: output.summary, experiences, skills, projects, projectIds: projects.map((p) => p.projectId) }, issues };
+}
+
+function selectedProjects(output: TailoredCvOutput, profile: CandidateProfile, issues: string[]): TailoredCv["projects"] {
+  const byId = new Map(profile.projects.map((p) => [p.id, p]));
+  const chosen: TailoredCv["projects"] = [];
+  const seen = new Set<string>();
+  for (const item of output.projects ?? []) {
+    const source = byId.get(item.projectId);
+    if (!source) {
+      issues.push(`Progetto sconosciuto ignorato: ${item.projectId}`);
+      continue;
+    }
+    if (seen.has(source.id)) continue;
+    seen.add(source.id);
+    chosen.push({ projectId: source.id, name: item.name.trim() || source.name, description: item.description.trim() || source.description });
+  }
+  for (const id of output.projectIds ?? []) {
+    const source = byId.get(id);
+    if (!source) {
+      issues.push(`Progetto sconosciuto ignorato: ${id}`);
+      continue;
+    }
+    if (seen.has(source.id)) continue;
+    seen.add(source.id);
+    chosen.push({ projectId: source.id, name: source.name, description: source.description });
+  }
+  return chosen;
 }
 
 /** Deterministic tailoring used without AI: ranks existing achievements against the job requirements. */
@@ -88,6 +116,7 @@ export function heuristicTailoredCv(profile: CandidateProfile, job: Job, report:
         .map((a) => ({ text: a.metrics && !/\d/.test(a.text) ? `${a.text} (${a.metrics})` : a.text, evidenceIds: [a.id] })),
     })),
     skills: [...profile.skills].sort((a, b) => Number(desc.includes(normalizeText(b.name))) - Number(desc.includes(normalizeText(a.name)))).map((s) => s.name).slice(0, 20),
+    projects: [],
     projectIds: [],
   };
 }
@@ -106,6 +135,21 @@ export function formatPeriod(start: string, end: string | null, language: string
 /** Merges validated content with facts taken verbatim from the profile (companies, titles, dates, contacts). */
 export function buildCvTemplateData(profile: CandidateProfile, cv: TailoredCv, job: Job): CvTemplateData {
   const id = profile.identity;
+  const education = profile.education.map((e) => ({ degree: e.degree, field: e.field, institution: e.institution, period: [e.start, e.end].filter(Boolean).join(" – ") }));
+  const certifications = profile.certifications.map(({ name, issuer, year }) => ({ name, issuer, year }));
+  const languages = profile.languages.map((l) => ({ name: l.name, level: l.level }));
+  const byProject = new Map(profile.projects.map((p) => [p.id, p]));
+  const selected = cv.projects?.length
+    ? cv.projects
+    : (cv.projectIds ?? []).flatMap((id) => {
+        const source = byProject.get(id);
+        return source ? [{ projectId: source.id, name: source.name, description: source.description }] : [];
+      });
+  const projects = selected.flatMap((item) => {
+    const source = byProject.get(item.projectId);
+    if (!source) return [];
+    return [{ name: item.name.trim() || source.name, description: item.description.trim() || source.description }];
+  });
   return {
     fullName: id.fullName,
     headline: cv.headline || profile.headline,
@@ -125,11 +169,44 @@ export function buildCvTemplateData(profile: CandidateProfile, cv: TailoredCv, j
     }),
     skills: cv.skills.join(" · "),
     skillList: cv.skills.map((name) => ({ name })),
-    education: profile.education.map((e) => ({ degree: e.degree, field: e.field, institution: e.institution, period: [e.start, e.end].filter(Boolean).join(" – ") })),
-    languages: profile.languages.map((l) => ({ name: l.name, level: l.level })),
-    languagesText: profile.languages.map((l) => `${l.name} (${l.level})`).join(" · "),
-    certifications: profile.certifications.map(({ name, issuer, year }) => ({ name, issuer, year })),
-    projects: profile.projects.filter((p) => cv.projectIds.includes(p.id)).map((p) => ({ name: p.name, description: p.description })),
+    education,
+    languages,
+    languagesText: languages.map((l) => `${l.name} (${l.level})`).join(" · "),
+    certifications,
+    projects,
+    ...sectionLabels(cv.language, { projects: projects.length > 0, formation: education.length > 0 || certifications.length > 0, languages: languages.length > 0 }),
+  };
+}
+
+const SECTION_LABELS = {
+  it: {
+    profileHeading: "Profilo professionale",
+    skillsHeading: "Competenze principali",
+    experienceHeading: "Esperienza professionale",
+    projectsIntro: "Progetti selezionati",
+    formationIntro: "Formazione e certificazioni",
+    languagesIntro: "Lingue",
+  },
+  en: {
+    profileHeading: "Professional profile",
+    skillsHeading: "Core skills",
+    experienceHeading: "Professional experience",
+    projectsIntro: "Selected projects",
+    formationIntro: "Education and certifications",
+    languagesIntro: "Languages",
+  },
+} as const;
+
+function sectionLabels(language: string, present: { projects: boolean; formation: boolean; languages: boolean }) {
+  const labels = language === "it" ? SECTION_LABELS.it : SECTION_LABELS.en;
+  return {
+    language: language === "it" ? ("it" as const) : ("en" as const),
+    profileHeading: labels.profileHeading,
+    skillsHeading: labels.skillsHeading,
+    experienceHeading: labels.experienceHeading,
+    projectsIntro: present.projects ? labels.projectsIntro : "",
+    formationIntro: present.formation ? labels.formationIntro : "",
+    languagesIntro: present.languages ? labels.languagesIntro : "",
   };
 }
 

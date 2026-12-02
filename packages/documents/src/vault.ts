@@ -4,7 +4,7 @@ import path from "node:path";
 import { newId, nowIso } from "@jopper/domain";
 import { detectFormat, extractText } from "./importers";
 
-export type VaultDocumentKind = "cv_example" | "cover_example" | "source_cv" | "cv_template";
+export type VaultDocumentKind = "cv_example" | "cover_example" | "source_cv" | "cv_template" | "experience_notes";
 
 export interface VaultDocument {
   id: string;

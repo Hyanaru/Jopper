@@ -1,6 +1,29 @@
 import path from "node:path";
+import PizZip from "pizzip";
 
 export type ImportableFormat = "docx" | "pdf" | "md" | "txt";
+
+/** Unpacks a zip into the documents it contains. Nested archives are not opened. */
+export function expandArchives(files: { name: string; data: Buffer }[]): { name: string; data: Buffer }[] {
+  const out: { name: string; data: Buffer }[] = [];
+  for (const file of files) {
+    if (!file.name.toLowerCase().endsWith(".zip")) {
+      out.push(file);
+      continue;
+    }
+    const zip = new PizZip(file.data);
+    let found = 0;
+    for (const [entryName, entry] of Object.entries(zip.files)) {
+      if (entry.dir || entryName.startsWith("__MACOSX") || entryName.split("/").some((p) => p.startsWith("."))) continue;
+      const base = path.posix.basename(entryName);
+      if (!base || !detectFormat(base)) continue;
+      out.push({ name: base, data: entry.asNodeBuffer() });
+      found++;
+    }
+    if (found === 0) throw new Error(`Nessun PDF, DOCX o testo dentro ${file.name}`);
+  }
+  return out;
+}
 
 export function detectFormat(filename: string): ImportableFormat | null {
   const ext = path.extname(filename).toLowerCase().replace(".", "");

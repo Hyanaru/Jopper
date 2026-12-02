@@ -18,7 +18,8 @@ const KIND_LABELS: Record<string, string> = {
   source_cv: "CV sorgente",
   cv_example: "Esempio CV",
   cover_example: "Esempio cover letter",
-  cv_template: "Template CV (DOCX)",
+  cv_template: "Template CV (PDF o DOCX)",
+  experience_notes: "Note ed esperienze",
 };
 
 interface DocSummary {
@@ -31,10 +32,11 @@ interface DocSummary {
 
 export function ProfileImport({ documents, aiAvailable, currentProfile }: { documents: DocSummary[]; aiAvailable: boolean; currentProfile: CandidateProfile }) {
   const [kind, setKind] = useState("source_cv");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => documents.filter((d) => d.kind === "source_cv" || d.kind === "experience_notes").map((d) => d.id));
   const [proposal, setProposal] = useState<ProfileProposal | null>(null);
   const [pending, startTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
+  const importable = documents.filter((d) => d.kind !== "cv_template");
 
   const upload = (formData: FormData) =>
     startTransition(async () => {
@@ -48,7 +50,8 @@ export function ProfileImport({ documents, aiAvailable, currentProfile }: { docu
 
   const propose = () =>
     startTransition(async () => {
-      const res = await proposeProfileAction(selected);
+      const ids = selected.length > 0 ? selected : importable.map((d) => d.id);
+      const res = await proposeProfileAction(ids);
       if (res.ok) setProposal(res.data);
       else toast.error(res.error);
     });
@@ -63,8 +66,6 @@ export function ProfileImport({ documents, aiAvailable, currentProfile }: { docu
         setSelected([]);
       } else toast.error(res.error);
     });
-
-  const importable = documents.filter((d) => d.kind !== "cv_template");
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
@@ -90,7 +91,7 @@ export function ProfileImport({ documents, aiAvailable, currentProfile }: { docu
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Gli esempi di CV e cover letter guidano tono e lunghezza; il template DOCX definisce l&apos;impaginazione.
+                Un PDF caricato come template diventa un DOCX con le stesse sezioni e i segnaposto necessari. Le note ed esperienze vengono fuse nel profilo e usate per il match.
               </p>
             </div>
             <div className="space-y-2">
@@ -101,7 +102,7 @@ export function ProfileImport({ documents, aiAvailable, currentProfile }: { docu
                 name="files"
                 type="file"
                 multiple
-                accept=".docx,.pdf,.md,.txt"
+                accept=".docx,.pdf,.md,.txt,.zip"
                 className="block w-full cursor-pointer rounded-md border border-input bg-background text-sm file:mr-3 file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium"
               />
             </div>
@@ -154,13 +155,17 @@ export function ProfileImport({ documents, aiAvailable, currentProfile }: { docu
           ))}
         </CardContent>
         <CardFooter className="flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-          <Button onClick={propose} disabled={pending || selected.length === 0 || !aiAvailable || importable.length === 0}>
+          <Button onClick={propose} disabled={pending || !aiAvailable || importable.length === 0}>
             <Sparkles className="size-4" /> Genera proposta profilo
           </Button>
           {!aiAvailable ? (
             <p className="text-xs text-muted-foreground">Configura un provider AI in Impostazioni, oppure compila il profilo a mano nell&apos;editor.</p>
+          ) : importable.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Carica almeno un CV sorgente. Il template DOCX non viene usato per estrarre il profilo.</p>
           ) : (
-            <p className="text-xs text-muted-foreground">Nome e contatti vengono estratti in locale e pseudonimizzati prima dell&apos;invio.</p>
+            <p className="text-xs text-muted-foreground">
+              {selected.length > 0 ? `${selected.length} document${selected.length === 1 ? "o" : "i"} selezionat${selected.length === 1 ? "o" : "i"}.` : "Nessuna selezione: uso tutti i CV caricati."} Nome e contatti restano in locale e vengono pseudonimizzati prima dell&apos;invio.
+            </p>
           )}
         </CardFooter>
       </Card>

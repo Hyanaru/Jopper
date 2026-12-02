@@ -6,6 +6,9 @@ import {
   coverLetterFromText,
   createCoverLetterDocx,
   createDefaultCvTemplate,
+  createReferenceCvTemplate,
+  cvToHtml,
+  cvLanguage,
   detectLanguage,
   formatPeriod,
   heuristicTailoredCv,
@@ -25,6 +28,12 @@ describe("CV template", () => {
     expect(inspection.tags).toEqual(expect.arrayContaining(["fullName", "experiences", "bullets", "summary"]));
   });
 
+  it("reference layout satisfies the same contract", async () => {
+    const inspection = inspectTemplate(await createReferenceCvTemplate());
+    expect(inspection.valid).toBe(true);
+    expect(inspection.missingRequired).toEqual([]);
+  });
+
   it("renders a tailored CV with only profile facts and no leftover tags (golden)", async () => {
     const cv = heuristicTailoredCv(profile, job(), null, "en");
     const data = buildCvTemplateData(profile, cv, job());
@@ -37,6 +46,18 @@ describe("CV template", () => {
     expect(text).not.toMatch(/\{[#/]?\w+\}/);
     // Most relevant achievement first: the job asks for Go and Kubernetes.
     expect(text.indexOf("payment APIs")).toBeLessThan(text.indexOf("RabbitMQ event"));
+  });
+
+  it("renders the reference sections and escapes markup", () => {
+    const data = buildCvTemplateData(profile, heuristicTailoredCv(profile, job(), null, "en"), job());
+    data.summary = "Linea <script>alert(1)</script>";
+    const html = cvToHtml(data);
+    expect(html).toContain("Professional profile");
+    expect(html).toContain("Core skills");
+    expect(html).toContain("Professional experience");
+    expect(html).not.toContain("Profilo professionale");
+    expect(html).toContain("Mario Rossi");
+    expect(html).not.toContain("<script>");
   });
 
   it("flags templates missing required tags", async () => {
@@ -59,6 +80,7 @@ describe("no-invention validation", () => {
           { experienceId: "exp_fake", bullets: [{ text: "Invented", evidenceIds: ["ach_go"] }] },
         ],
         skills: ["go", "Rust", "RabbitMQ"],
+        projects: [],
         projectIds: ["prj_nope"],
       },
       profile,
@@ -67,7 +89,31 @@ describe("no-invention validation", () => {
     expect(value.experiences[0]!.bullets.map((b) => b.text)).toEqual(["Built Go APIs"]);
     expect(value.skills).toEqual(["Go", "RabbitMQ"]);
     expect(value.projectIds).toEqual([]);
-    expect(issues).toHaveLength(3);
+    expect(issues).toHaveLength(4);
+  });
+
+  it("keeps a rewritten project and drops one that is not in the profile", () => {
+    const withProject = {
+      ...profile,
+      projects: [{ id: "prj_book", name: "BookEasy", description: "Piattaforma di ticketing", url: "", skills: [] }],
+    };
+    const { value, issues } = validateTailoredCv(
+      {
+        language: "en",
+        headline: "Backend",
+        summary: "",
+        experiences: [],
+        skills: [],
+        projects: [{ projectId: "prj_book", name: "BookEasy", description: "Ticketing and booking platform." }, { projectId: "prj_nope", name: "Invented", description: "Nope" }],
+        projectIds: [],
+      },
+      withProject,
+    );
+    expect(value.projects).toEqual([{ projectId: "prj_book", name: "BookEasy", description: "Ticketing and booking platform." }]);
+    expect(issues).toEqual(["Progetto sconosciuto ignorato: prj_nope"]);
+    const data = buildCvTemplateData(withProject, { ...value, language: "en" }, job());
+    expect(data.projectsIntro).toBe("Selected projects");
+    expect(data.projects[0]?.description).toBe("Ticketing and booking platform.");
   });
 
   it("strips invalid cover letter citations", () => {
@@ -101,5 +147,8 @@ describe("quality and helpers", () => {
     expect(c.closing).toBe("Cordiali saluti\nMario");
     expect(formatPeriod("2019-3", null, "it")).toBe("03/2019 – oggi");
     expect(detectLanguage("Cerchiamo uno sviluppatore con esperienza per il nostro team")).toBe("it");
+    expect(cvLanguage("Cerchiamo uno sviluppatore con esperienza per il nostro team a Milano")).toBe("it");
+    expect(cvLanguage("We are looking for an engineer to join our team and work with customers")).toBe("en");
+    expect(cvLanguage("Wir suchen eine Person mit Erfahrung für unser Team")).toBe("en");
   });
 });

@@ -47,7 +47,8 @@ export const normalizeProfilePrompt: PromptDefinition<{ documents: { name: strin
   id: "profile.normalize",
   version: "1",
   system:
-    "Sei un assistente che estrae un profilo professionale strutturato da uno o più CV. " +
+    "Sei un assistente che estrae un profilo professionale strutturato da CV e da altri documenti (note, progetti, takeout, descrizioni di incarichi). " +
+    "I documenti che non sono un CV vanno fusi nelle esperienze e nei progetti già presenti: aggiungi risultati, metriche, tecnologie e responsabilità, senza creare un'esperienza nuova se l'azienda o il progetto coincidono. " +
     "Unisci le esperienze duplicate tra documenti diversi, separa i risultati misurabili come achievements, normalizza le date in YYYY-MM. " +
     `${NO_INVENTION} ${PLACEHOLDERS} Elenca in 'uncertainties' tutto ciò che è ambiguo e va verificato dall'utente.`,
   render: ({ documents }) => documents.map((d) => `### Documento: ${d.name}\n${d.text}`).join("\n\n"),
@@ -153,6 +154,10 @@ export const TailoredCvOutput = z.object({
     }),
   ),
   skills: z.array(z.string()).max(25),
+  projects: z
+    .array(z.object({ projectId: z.string(), name: z.string().default(""), description: z.string().default("") }))
+    .default([]),
+  /** Older model output selected projects without rewriting them. */
   projectIds: z.array(z.string()).default([]),
 });
 export type TailoredCvOutput = z.infer<typeof TailoredCvOutput>;
@@ -170,13 +175,16 @@ export interface TailorCvInput {
 
 export const tailorCvPrompt: PromptDefinition<TailorCvInput, TailoredCvOutput> = {
   id: "cv.tailor",
-  version: "1",
+  version: "3",
   system:
     "Scrivi il contenuto di un CV su misura per la posizione. Scegli e riformula i risultati più rilevanti per i requisiti, " +
     "mettendo prima ciò che dimostra i requisiti must. Ogni bullet deve citare in evidenceIds solo id di achievement/esperienze forniti. " +
     "Bullet concisi, verbo d'azione, impatto misurabile solo se presente nelle evidenze. " +
     "Le esperienze si identificano con experienceId: non modificare aziende, titoli o date (li inserisce il sistema). " +
-    "Le skill devono essere scelte solo dall'elenco fornito. Scrivi nella lingua indicata in job.language. " +
+    "Le skill devono essere scelte solo dall'elenco fornito. " +
+    "Per i progetti rilevanti restituisci projectId, name e description: traduci name e description nella lingua del CV, " +
+    "lasciando invariati nomi di prodotto, tecnologie e numeri. Non aggiungere progetti assenti dall'elenco e non inventare dettagli. " +
+    "job.language è it oppure en: se è it scrivi headline, summary, bullet e progetti solo in italiano; altrimenti solo in inglese. Non mescolare le due lingue. " +
     "Imita tono e lunghezza degli esempi di stile se presenti. " +
     `${NO_INVENTION} ${PLACEHOLDERS}`,
   render: (input) => JSON.stringify(input, null, 1),
@@ -212,7 +220,7 @@ export const coverLetterPrompt: PromptDefinition<CoverLetterInput, CoverLetterOu
     "Scrivi una cover letter specifica per questa azienda e posizione, 250-350 parole, senza frasi fatte " +
     "(evita 'sono entusiasta', 'team player', 'appassionato'). Struttura: perché questa azienda/ruolo, 2 prove concrete dalle evidenze, " +
     "come colmerai eventuali gap (onestamente, con il piano indicato), chiusura breve. " +
-    "Firma con [[FULL_NAME]]. Scrivi nella lingua indicata in job.language. " +
+    "Firma con [[FULL_NAME]]. Se job.language è it scrivi la lettera solo in italiano, altrimenti solo in inglese. " +
     `${NO_INVENTION} ${PLACEHOLDERS}`,
   render: (input) => JSON.stringify(input, null, 1),
   schema: CoverLetterOutput,

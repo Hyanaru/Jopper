@@ -1,7 +1,31 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { createContext } from "@jopper/core";
 import { getStore } from "@jopper/db";
 import { runFillSession } from "./browser-runner";
 import { handleTask, scheduleDueSearches, type Logger } from "./handlers";
+
+/** Loads KEY=value files without overriding variables already set in the process. */
+function loadEnvFile(file: string) {
+  if (!existsSync(file)) return;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+function loadLocalEnv() {
+  const here = process.cwd();
+  for (const file of [".env", "../dashboard/.env.local", "apps/dashboard/.env.local", "../../apps/dashboard/.env.local"]) {
+    loadEnvFile(path.resolve(here, file));
+  }
+}
 
 const POLL_MS = 2000;
 const SCHEDULE_MS = 60_000;
@@ -14,6 +38,7 @@ const log: Logger = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
+  loadLocalEnv();
   const store = await getStore();
   const ctx = createContext(store);
   // Single worker process: anything still "running" belongs to a previous run.
@@ -56,7 +81,7 @@ async function main() {
       }
     }
 
-    const task = store.tasks.claimNext(["discover", "import_url", "evaluate"]);
+    const task = store.tasks.claimNext(["discover", "import_url", "evaluate", "prepare_application"]);
     if (!task) {
       await sleep(POLL_MS);
       continue;

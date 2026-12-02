@@ -7,6 +7,8 @@ import { DecisionBadge, remoteLabel, statusLabel } from "@/components/badges";
 import { FitReportView } from "@/components/jobs/fit-report";
 import { JobActions } from "@/components/jobs/job-actions";
 import { Badge } from "@/components/ui/badge";
+import { LiveRefresh } from "@/components/live-refresh";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getContext } from "@/lib/server";
 
@@ -27,9 +29,17 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const application = ctx.store.applications.forJob(id);
   const { profile, version } = ctx.profile();
   const evidence = Object.fromEntries(buildEvidenceIndex(profile).map((e) => [e.id, e.text]));
+  const pending = ctx.store.tasks.list(100).some((t) => (t.status === "queued" || t.status === "running") && t.payload.jobId === id);
 
   return (
     <div className="space-y-6">
+      <LiveRefresh active={pending} />
+      {pending ? (
+        <Alert>
+          <AlertTitle>Elaborazione in corso</AlertTitle>
+          <AlertDescription>Il fit o il CV sono in coda nel worker. Questa pagina si aggiorna da sola.</AlertDescription>
+        </Alert>
+      ) : null}
       <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Offerte
       </Link>

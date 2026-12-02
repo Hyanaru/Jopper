@@ -1,12 +1,14 @@
 "use server";
 
+import { writeFileSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { importVaultDocuments, proposeProfileFromDocuments, withIds, type ProfileProposal } from "@jopper/core";
-import type { VaultDocumentKind } from "@jopper/documents";
+import { createReferenceCvTemplate, inspectTemplate, type VaultDocumentKind } from "@jopper/documents";
 import type { CandidateProfile } from "@jopper/domain";
 import { getContext, runAction } from "@/lib/server";
 
-const KINDS: VaultDocumentKind[] = ["source_cv", "cv_example", "cover_example", "cv_template"];
+const KINDS: VaultDocumentKind[] = ["source_cv", "cv_example", "cover_example", "cv_template", "experience_notes"];
 
 export async function importDocumentsAction(formData: FormData) {
   return runAction(async () => {
@@ -21,7 +23,21 @@ export async function importDocumentsAction(formData: FormData) {
       kind,
     );
     if (kind === "cv_template" && docs[0]) {
-      ctx.store.settings.update((s) => ({ ...s, cvTemplatePath: docs[0]!.originalPath }));
+      const doc = docs[0];
+      let target = doc.originalPath;
+      let valid = false;
+      if (doc.format === "docx") {
+        try {
+          valid = inspectTemplate(readFileSync(target)).valid;
+        } catch {
+          valid = false;
+        }
+      }
+      if (!valid) {
+        target = path.join(path.dirname(doc.originalPath), "template.docx");
+        writeFileSync(target, await createReferenceCvTemplate());
+      }
+      ctx.store.settings.update((s) => ({ ...s, cvTemplatePath: target }));
     }
     revalidatePath("/profile");
     return docs.length;

@@ -455,7 +455,8 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
   const settingsRepo = {
     get(): AppSettings {
       const row = db.select().from(t.settings).where(eq(t.settings.key, "app")).get();
-      return AppSettings.parse(row?.value ?? {});
+      const parsed = AppSettings.parse(row?.value ?? {});
+      return { ...parsed, account: parsed.account ?? { email: "", passwordEnc: "" } };
     },
     save(next: AppSettings): AppSettings {
       const parsed = AppSettings.parse(next);

@@ -4,6 +4,7 @@ import { DecisionBadge, ScorePill } from "@/components/badges";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LiveRefresh } from "@/components/live-refresh";
 import { getContext } from "@/lib/server";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ export default async function OverviewPage() {
   const toApply = ctx.store.jobs.list({ status: ["evaluated", "shortlisted"], decision: ["apply"], limit: 100 });
   const toReview = ctx.store.jobs.list({ status: ["evaluated", "shortlisted"], decision: ["review"], limit: 100 });
   const unevaluated = ctx.store.jobs.list({ status: ["new"], limit: 100 });
-  const pendingTasks = ctx.store.tasks.list(200).filter((t) => t.status === "queued").length;
+  const activeTasks = ctx.store.tasks.list(200).filter((t) => (t.status === "queued" || t.status === "running") && (t.type === "evaluate" || t.type === "prepare_application"));
   const awaitingSubmit = apps.filter((a) => a.status === "awaiting_submit");
   const inProgress = apps.filter((a) => ["draft", "documents_ready", "approved_for_fill", "filling"].includes(a.status));
   const sent = apps.filter((a) => ["submitted", "interview", "offer"].includes(a.status));
@@ -47,7 +48,31 @@ export default async function OverviewPage() {
 
   return (
     <>
+      <LiveRefresh active={activeTasks.length > 0} />
       <PageHeader title="Panoramica" description="Poche candidature, fatte bene. Qui trovi cosa merita la tua attenzione adesso." />
+      {activeTasks.length ? (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle>Elaborazioni in corso</CardTitle>
+            <CardDescription>Partite dall&apos;estensione. Restano qui anche se chiudi il popup.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ul className="divide-y">
+              {activeTasks.map((t) => (
+                <li key={t.id}>
+                  <Link href={`/jobs/${String(t.payload.jobId ?? "")}`} className="flex items-center justify-between gap-3 px-6 py-3 text-sm hover:bg-muted/40">
+                    <span className="min-w-0 truncate">
+                      <span className="font-medium">{String(t.payload.title ?? "Offerta")}</span>
+                      <span className="text-muted-foreground"> · {String(t.payload.company ?? "")}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{t.type === "prepare_application" ? "CV" : "Fit"} · {t.status === "running" ? "in corso" : "in coda"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Da candidarsi" value={toApply.length} href="/jobs?decision=apply" hint="fit alto, decisione: candidati" />
@@ -155,7 +180,7 @@ export default async function OverviewPage() {
             </CardHeader>
             <CardContent className="space-y-1 text-sm text-muted-foreground">
               <p>
-                {searches.filter((s) => s.enabled).length} ricerche attive · {pendingTasks} task in coda
+                {searches.filter((s) => s.enabled).length} ricerche attive · {activeTasks.length} elaborazioni dall&apos;estensione
               </p>
               <p className="text-xs">
                 Ricerche pianificate, valutazioni e browser assistito girano nel worker: <code className="rounded bg-muted px-1">pnpm worker</code>

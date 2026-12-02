@@ -3,6 +3,7 @@ export * from "./vault";
 export * from "./template";
 export * from "./docx-builders";
 export * from "./pdf";
+export * from "./cv-html";
 export * from "./language";
 export * from "./tailor";
 export * from "./cover-letter";

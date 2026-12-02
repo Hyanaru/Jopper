@@ -29,7 +29,7 @@ export const AiCallRecord = z.object({
 });
 export type AiCallRecord = z.infer<typeof AiCallRecord>;
 
-export const TaskType = z.enum(["discover", "import_url", "evaluate", "fill_application"]);
+export const TaskType = z.enum(["discover", "import_url", "evaluate", "prepare_application", "fill_application"]);
 export type TaskType = z.infer<typeof TaskType>;
 
 export const Task = z.object({

@@ -22,6 +22,8 @@ export interface Store extends Repositories {
   exportEncryptedBackup(passphrase: string): string;
   restoreEncryptedBackup(envelope: string, passphrase: string): void;
   wipeAll(options?: { includeFiles?: boolean }): void;
+  seal(plain: string): string;
+  openSecret(payload: string): string;
 }
 
 export interface ExportBundle {
@@ -104,6 +106,8 @@ export async function openStore(options: OpenStoreOptions = {}): Promise<Store> 
       if (bundle.settings) repos.settings.save(bundle.settings as never);
     },
     wipeAll,
+    seal: (plain) => cipher.encrypt(plain),
+    openSecret: (payload) => cipher.decrypt(payload),
   };
 }
 

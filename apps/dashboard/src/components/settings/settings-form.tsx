@@ -94,8 +94,9 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
                 </div>
               ) : null}
               <div className="space-y-2">
-                <Label htmlFor="ai-env">Variabile d&apos;ambiente della chiave</Label>
-                <Input id="ai-env" value={ai.apiKeyEnv} onChange={(e) => setS({ ...s, ai: { ...ai, apiKeyEnv: e.target.value } })} />
+                <Label htmlFor="ai-env">Nome della variabile, non la chiave</Label>
+                <Input id="ai-env" value={ai.apiKeyEnv} onChange={(e) => setS({ ...s, ai: { ...ai, apiKeyEnv: e.target.value } })} spellCheck={false} autoComplete="off" />
+                <p className="text-xs text-muted-foreground">Lascia CURSOR_API_KEY. La chiave stessa sta in apps/dashboard/.env.local.</p>
                 {envStatus.ai !== null && "apiKeyEnv" in initial.ai && initial.ai.apiKeyEnv === ai.apiKeyEnv ? (
                   <EnvBadge ok={envStatus.ai} name={ai.apiKeyEnv} />
                 ) : (
@@ -218,7 +219,7 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
       <Card>
         <CardHeader>
           <CardTitle>Template CV ed export</CardTitle>
-          <CardDescription>Il template DOCX usa segnaposto come {"{fullName}"}, {"{#experiences}"}…{"{/experiences}"}. Caricalo da Profilo &gt; Importa documenti.</CardDescription>
+          <CardDescription>Il PDF del CV viene convertito in un DOCX con le stesse sezioni. Un DOCX già pronto deve contenere {"{fullName}"} e {"{#experiences}"}.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           {template ? (
@@ -251,7 +252,7 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            PDF: {pdfAvailable ? "LibreOffice trovato, i documenti vengono esportati anche in PDF." : "LibreOffice non trovato: vengono generati DOCX e Markdown. Installa LibreOffice per il PDF."}
+            PDF: {pdfAvailable ? "generato con Chrome, con le stesse sezioni del CV di riferimento." : "Chrome non trovato: restano DOCX e Markdown."}
           </p>
         </CardContent>
       </Card>

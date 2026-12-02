@@ -2,11 +2,12 @@
  * Jopper page copilot. Plain browser JS (no bundler helpers) so it can be injected verbatim by both
  * the browser extension (chrome.scripting) and the Playwright runner (addInitScript / evaluate).
  *
- * Hard rules enforced here: it never clicks buttons or links, never submits forms, blocks any
- * submit triggered while it is filling, and only acts on trusted (human) clicks in its overlay.
+ * Hard rules enforced here: it never submits a form and never clicks a button that looks like a final
+ * send. It clicks "see more", Easy Apply and Next only when the extension asks. While it is filling,
+ * it blocks submit events.
  */
 (function () {
-  if (window.__jopperCopilot) return;
+  if (window.__jopperCopilot && window.__jopperCopilot.version >= 4) return;
 
   var ATTR = "data-jopper-id";
   var counter = 0;
@@ -469,7 +470,142 @@
     return null;
   }
 
+  var SUBMIT_TEXT = /submit|invia candidatura|send application|inoltra|conferma candidatura|bewerbung senden/i;
+
+  function expandDetails() {
+    var nodes = document.querySelectorAll("button, a[role='button']");
+    for (var i = 0; i < nodes.length; i++) {
+      var label = text(nodes[i]);
+      if (label.length > 40 || !isVisible(nodes[i])) continue;
+      if (/mostra di più|see more|show more|visualizza altro|…altro/i.test(label)) nodes[i].click();
+    }
+  }
+
+  function detailsRoot() {
+    return (
+      document.querySelector(".jobs-search__job-details, .jobs-details__main-content, .job-view-layout, [class*='jobs-search__job-details']") ||
+      document.querySelector("main") ||
+      document.body
+    );
+  }
+
+  function jobIdFromHref(href) {
+    var match = /\/jobs\/view\/(?:[^/?#]*-)?(\d+)/.exec(href || "");
+    if (match) return match[1];
+    try {
+      var id = new URL(href, location.origin).searchParams.get("currentJobId");
+      if (id && /^\d{5,}$/.test(id)) return id;
+    } catch (e) {}
+    return "";
+  }
+
+  function findListScroller() {
+    var best = null;
+    var bestScore = 0;
+    document.querySelectorAll("div, ul, ol").forEach(function (el) {
+      var style = getComputedStyle(el);
+      if (!/auto|scroll/.test(style.overflowY)) return;
+      var box = el.getBoundingClientRect();
+      if (box.width < 180 || box.width > 620 || box.height < 220 || box.left > 640) return;
+      if (el.scrollHeight < el.clientHeight + 80) return;
+      var score = el.scrollHeight * (box.left < 80 ? 2 : 1);
+      if (score > bestScore) {
+        best = el;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
+
+  function cardTitle(root) {
+    var lines = ((root && root.innerText) || "").split("\n").map(clean).filter(Boolean);
+    var titled = lines.find(function (line) {
+      return line.length > 2 && line.length < 140 && !/^(salva|promosso|visualizzata|candidatura semplice|easy apply)$/i.test(line);
+    });
+    return titled || "";
+  }
+
+  function harvestList(scope, jobs, seen) {
+    var nodes = (scope || document).querySelectorAll("a[href], [data-occludable-job-id], [data-job-id], [role='link']");
+    nodes.forEach(function (el) {
+      var id = el.getAttribute("data-occludable-job-id") || el.getAttribute("data-job-id") || jobIdFromHref(el.getAttribute("href") || "");
+      if (!id || seen[id]) return;
+      var card = el.closest("li, [data-occludable-job-id], [data-job-id]") || el;
+      var title = cardTitle(card);
+      if (title.length < 2) return;
+      seen[id] = true;
+      var lines = (card.innerText || "").split("\n").map(clean).filter(Boolean);
+      var company = lines.find(function (line) { return line !== title && line.length > 1 && line.length < 80; }) || "";
+      var blob = card.innerText || "";
+      jobs.push({
+        url: "https://www.linkedin.com/jobs/view/" + id + "/",
+        title: title,
+        company: company,
+        location: lines.filter(function (line) { return line !== title && line !== company; })[0] || "",
+        description: lines.slice(0, 8).join("\n"),
+        remote: /\b(remote|da remoto)\b/i.test(blob) ? "remote" : /\b(hybrid|ibrido)\b/i.test(blob) ? "hybrid" : "unknown",
+        easyApply: /candidatura semplice|easy apply/i.test(blob),
+      });
+    });
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  /** Scrolls the left-hand results list. LinkedIn only mounts the cards inside the viewport. */
+  async function collectJobs() {
+    var jobs = [];
+    var seen = {};
+    var scroller = findListScroller();
+    if (!scroller) {
+      harvestList(document, jobs, seen);
+      return jobs;
+    }
+    scroller.scrollTop = 0;
+    var lastCount = -1;
+    var still = 0;
+    for (var step = 0; step < 50 && still < 4; step++) {
+      harvestList(scroller, jobs, seen);
+      if (jobs.length === lastCount) still++;
+      else still = 0;
+      lastCount = jobs.length;
+      var next = Math.min(scroller.scrollHeight, scroller.scrollTop + Math.max(240, scroller.clientHeight * 0.85));
+      if (next === scroller.scrollTop) break;
+      scroller.scrollTop = next;
+      await sleep(280);
+    }
+    harvestList(scroller, jobs, seen);
+    return jobs;
+  }
+
+  function clickMatching(pattern) {
+    var nodes = document.querySelectorAll("button, a[role='button'], a.jobs-apply-button, button.jobs-apply-button");
+    for (var i = 0; i < nodes.length; i++) {
+      var label = text(nodes[i]);
+      if (!label || label.length > 80 || !isVisible(nodes[i])) continue;
+      if (SUBMIT_TEXT.test(label)) continue;
+      if (pattern.test(label)) {
+        nodes[i].click();
+        return label;
+      }
+    }
+    return "";
+  }
+
+  function externalApplyUrl() {
+    var links = document.querySelectorAll("a[href]");
+    for (var i = 0; i < links.length; i++) {
+      var label = text(links[i]);
+      var href = links[i].href || "";
+      if (!href || href.indexOf("linkedin.com") !== -1) continue;
+      if (/candidati|apply|candidatura/i.test(label) && label.length < 80) return href;
+    }
+    return "";
+  }
+
   function captureJob() {
+    expandDetails();
     var url = location.href;
     var current = new URL(url).searchParams.get("currentJobId");
     if (/(^|\.)linkedin\.com$/.test(location.hostname) && current) {
@@ -486,7 +622,7 @@
           var addr = loc && loc.address ? loc.address : {};
           return {
             url: url,
-            applyUrl: location.href,
+            applyUrl: externalApplyUrl() || location.href,
             title: clean(job.title),
             company: clean(job.hiringOrganization && job.hiringOrganization.name),
             location: [addr.addressLocality, addr.addressCountry && (addr.addressCountry.name || addr.addressCountry)].filter(Boolean).join(", "),
@@ -507,14 +643,19 @@
       ? first([".job-details-jobs-unified-top-card__primary-description-container .tvm__text", ".job-details-jobs-unified-top-card__bullet", ".jobs-unified-top-card__bullet"])
       : first(["[class*='location']", "[data-qa*='location']"]);
     var descEl = isLinkedIn
-      ? first(["#job-details", ".jobs-description__content", ".jobs-box__html-content", ".jobs-description-content__text"])
+      ? first(["#job-details", ".jobs-description__content", ".jobs-box__html-content", ".jobs-description-content__text", "[class*='jobs-description']", ".jobs-search__job-details"])
       : first(["[class*='job-description']", "[class*='description']", "main", "article"]);
     var og = document.querySelector('meta[property="og:site_name"]');
     var description = descEl ? (descEl.innerText || descEl.textContent || "").trim() : "";
+    if (description.length < 80 && isLinkedIn) {
+      var paneText = ((detailsRoot() && detailsRoot().innerText) || "").trim();
+      if (paneText.length > description.length) description = paneText;
+    }
+    var external = externalApplyUrl();
     var remote = /\b(remote|da remoto|full remote)\b/i.test(description.slice(0, 2000) + " " + text(locEl)) ? "remote" : /\b(hybrid|ibrido)\b/i.test(text(locEl)) ? "hybrid" : "unknown";
     return {
       url: url,
-      applyUrl: location.href,
+      applyUrl: external || location.href,
       title: text(titleEl) || clean(document.title),
       company: text(companyEl) || clean(og && og.getAttribute("content")) || location.hostname.replace(/^www\./, ""),
       location: text(locEl).split("·")[0].trim(),
@@ -523,5 +664,42 @@
     };
   }
 
-  window.__jopperCopilot = { version: 1, scan: scan, fill: fill, review: review, message: message, close: close, highlight: highlight, captureJob: captureJob, blockers: blockers };
+  window.__jopperCopilot = {
+    version: 4,
+    scan: scan,
+    fill: fill,
+    review: review,
+    message: message,
+    close: close,
+    highlight: highlight,
+    captureJob: captureJob,
+    collectJobs: collectJobs,
+    blockers: blockers,
+    fillAccount: function (email, password) {
+      var filled = 0;
+      document.querySelectorAll("input").forEach(function (el) {
+        if (!isVisible(el) || el.disabled || el.readOnly) return;
+        var type = (el.getAttribute("type") || "text").toLowerCase();
+        var hint = [el.getAttribute("autocomplete"), el.name, el.id, el.getAttribute("aria-label"), el.placeholder].join(" ").toLowerCase();
+        var isEmail = type === "email" || /e-?mail/.test(hint) || hint.indexOf("username") !== -1;
+        var isPassword = type === "password";
+        if (isEmail && email) {
+          setNativeValue(el, email);
+          mark(el, "#16a34a");
+          filled++;
+        } else if (isPassword && password) {
+          setNativeValue(el, password);
+          mark(el, "#16a34a");
+          filled++;
+        }
+      });
+      return filled;
+    },
+    openEasyApply: function () {
+      return clickMatching(/candidatura semplice|easy apply/i);
+    },
+    clickContinue: function () {
+      return clickMatching(/^(avanti|next|continua|review|continua a candidarti)$/i);
+    },
+  };
 })();
