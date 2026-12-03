@@ -60,6 +60,71 @@ export class OpenAICompatibleProvider implements AiProvider {
   }
 }
 
+/** ChatGPT account token (Free, Plus, Pro) or an OpenAI API key. Plan tokens use the Responses API. */
+export class ChatGptProvider implements AiProvider {
+  readonly id = "chatgpt";
+  constructor(
+    readonly model: string,
+    private readonly token: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async generate(request: AiGenerateRequest): Promise<string> {
+    if (this.token.startsWith("sk-")) {
+      return new OpenAICompatibleProvider("https://api.openai.com/v1", this.model, this.token, this.fetchImpl).generate(request);
+    }
+    const response = await this.fetchImpl("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({
+        model: this.model,
+        store: false,
+        stream: true,
+        instructions: request.json ? `${request.system}\n\nRespond with one JSON object and no other text.` : request.system,
+        input: [{ type: "message", role: "user", content: request.user }],
+      }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    if (!response.ok) throw new Error(`ChatGPT HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+    return readResponseStream(response);
+  }
+}
+
+export async function readResponseStream(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  const take = (payload: string) => {
+    if (!payload || payload === "[DONE]") return;
+    let event: { type?: string; delta?: string; error?: { message?: string }; response?: { output?: { content?: { text?: string }[] }[] } };
+    try {
+      event = JSON.parse(payload) as typeof event;
+    } catch {
+      return;
+    }
+    if (event.type === "error" || event.type === "response.failed") throw new Error(`ChatGPT: ${(event.error?.message ?? JSON.stringify(event)).slice(0, 500)}`);
+    if (typeof event.delta === "string" && (event.type ?? "").includes("output_text")) text += event.delta;
+    if (!text && event.type === "response.completed") {
+      text = (event.response?.output ?? []).flatMap((item) => item.content ?? []).map((part) => part.text ?? "").join("");
+    }
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("data:")) take(trimmed.slice(5).trim());
+    }
+  }
+  if (buffer.trim().startsWith("data:")) take(buffer.trim().slice(5).trim());
+  return text;
+}
+
 /** Deterministic provider for tests and offline demos. */
 export class MockProvider implements AiProvider {
   readonly id = "mock";
@@ -72,16 +137,20 @@ export class MockProvider implements AiProvider {
   }
 }
 
-export function createProvider(settings: AiProviderSettings, env: NodeJS.ProcessEnv = process.env): AiProvider | null {
+export function createProvider(settings: AiProviderSettings, env: NodeJS.ProcessEnv = process.env, apiKey = ""): AiProvider | null {
+  const key = apiKey || (settings.kind === "none" ? "" : env[settings.apiKeyEnv] ?? "");
   switch (settings.kind) {
     case "none":
       return null;
     case "cursor": {
-      const key = env[settings.apiKeyEnv];
-      if (!key) throw new AiUnavailableError(`Variabile ${settings.apiKeyEnv} non impostata`);
+      if (!key) throw new AiUnavailableError(`Token Cursor mancante. Incollalo in Impostazioni, oppure esporta ${settings.apiKeyEnv}.`);
       return new CursorSdkProvider(settings.model, key);
     }
+    case "chatgpt": {
+      if (!key) throw new AiUnavailableError(`Token ChatGPT mancante. Incollalo in Impostazioni, oppure esporta ${settings.apiKeyEnv}.`);
+      return new ChatGptProvider(settings.model, key);
+    }
     case "openai_compatible":
-      return new OpenAICompatibleProvider(settings.baseUrl, settings.model, env[settings.apiKeyEnv] ?? "");
+      return new OpenAICompatibleProvider(settings.baseUrl, settings.model, key);
   }
 }

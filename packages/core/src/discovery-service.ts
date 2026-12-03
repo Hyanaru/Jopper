@@ -1,6 +1,8 @@
 import { createHttpClient, importGenericPage, importJobFromUrl, runSearch, type HttpClient } from "@jopper/connectors";
 import { JobInput, type Job, type SavedSearch } from "@jopper/domain";
 import type { JopperContext } from "./context";
+import { applyMemoryToSearch, filterDiscoveredJobs, refreshSearchMemory } from "./search-memory";
+import { revealAdzuna } from "./secrets";
 
 let sharedHttp: HttpClient | null = null;
 export function httpClient(): HttpClient {
@@ -14,6 +16,8 @@ export interface DiscoveryResult {
   matched: number;
   created: number;
   updated: number;
+  dropped: number;
+  guidedByMemory: boolean;
   errors: { source: string; error: string }[];
   newJobIds: string[];
 }
@@ -29,14 +33,14 @@ export function dueSearches(ctx: JopperContext, now = new Date()): SavedSearch[]
 export async function discoverForSearch(ctx: JopperContext, searchId: string, http = httpClient()): Promise<DiscoveryResult> {
   const search = ctx.store.searches.get(searchId);
   if (!search) throw new Error(`Ricerca ${searchId} non trovata`);
-  const settings = ctx.store.settings.get();
-  const appId = process.env[settings.adzuna.appIdEnv];
-  const appKey = process.env[settings.adzuna.appKeyEnv];
-  const run = await runSearch(http, search, { adzuna: appId && appKey ? { appId, appKey } : undefined });
+  const memory = refreshSearchMemory(ctx);
+  const plan = applyMemoryToSearch(search, memory);
+  const run = await runSearch(http, plan.search, { adzuna: revealAdzuna(ctx.store) });
+  const filtered = filterDiscoveredJobs(run.jobs, memory, { guided: plan.guidedByMemory });
   let created = 0;
   let updated = 0;
   const newJobIds: string[] = [];
-  for (const input of run.jobs) {
+  for (const input of filtered.jobs) {
     const res = ctx.store.jobs.upsert(input, search.id);
     if (res.created) {
       created++;
@@ -49,9 +53,19 @@ export async function discoverForSearch(ctx: JopperContext, searchId: string, ht
     action: "search.run",
     entityType: "search",
     entityId: search.id,
-    details: { fetched: run.fetched, matched: run.jobs.length, created, errors: run.errors },
+    details: { fetched: run.fetched, matched: filtered.jobs.length, dropped: filtered.dropped.length, created, errors: run.errors },
   });
-  return { searchId, fetched: run.fetched, matched: run.jobs.length, created, updated, errors: run.errors, newJobIds };
+  return {
+    searchId,
+    fetched: run.fetched,
+    matched: filtered.jobs.length,
+    created,
+    updated,
+    dropped: filtered.dropped.length,
+    guidedByMemory: plan.guidedByMemory,
+    errors: run.errors,
+    newJobIds,
+  };
 }
 
 export async function importJobUrl(ctx: JopperContext, url: string, http = httpClient()): Promise<{ job: Job; created: boolean }> {

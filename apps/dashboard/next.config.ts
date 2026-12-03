@@ -9,6 +9,9 @@ const config: NextConfig = {
   },
   experimental: {
     serverActions: { bodySizeLimit: "15mb" },
+    // The dev MCP logger writes .next/dev/logs on every request. Turbopack
+    // watches that file and reloads the page, which requests again.
+    mcpServer: false,
   },
 };
 

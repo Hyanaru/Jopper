@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Briefcase, FileStack, Gauge, Menu, Radar, Settings2, UserRound } from "lucide-react";
+import { Briefcase, FileStack, Gauge, Menu, MessagesSquare, Radar, Settings2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/", label: "Panoramica", icon: Gauge },
   { href: "/jobs", label: "Offerte", icon: Briefcase },
   { href: "/applications", label: "Candidature", icon: FileStack },
+  { href: "/interviews", label: "Colloqui", icon: MessagesSquare },
   { href: "/searches", label: "Ricerche", icon: Radar },
   { href: "/profile", label: "Profilo", icon: UserRound },
   { href: "/settings", label: "Impostazioni", icon: Settings2 },

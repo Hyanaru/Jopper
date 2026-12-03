@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { AtsSource, RemotePolicy, SavedSearch } from "@jopper/domain";
 import { saveSearchAction } from "@/app/actions/searches";
@@ -9,62 +9,78 @@ import { TagInput } from "@/components/tag-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type Draft = Omit<SavedSearch, "id" | "lastRunAt"> & { id?: string; lastRunAt?: string | null };
-
-const EMPTY: Draft = {
-  name: "",
-  enabled: true,
-  keywords: [],
-  excludeKeywords: [],
-  locations: [],
-  remotePolicies: [],
-  sources: [],
-  intervalMinutes: 720,
-  maxDaysOld: 30,
-};
-
-const REMOTE: { value: RemotePolicy; label: string }[] = [
+const MODES: { value: RemotePolicy; label: string }[] = [
   { value: "remote", label: "Remoto" },
   { value: "hybrid", label: "Ibrido" },
-  { value: "onsite", label: "In sede" },
+  { value: "onsite", label: "In presenza" },
 ];
 
-function emptySource(type: AtsSource["type"]): AtsSource {
-  switch (type) {
-    case "greenhouse":
-      return { type, boardToken: "" };
-    case "lever":
-      return { type, site: "", region: "global" };
-    case "smartrecruiters":
-      return { type, companyId: "" };
-    case "adzuna":
-      return { type, country: "it" };
-  }
+const DEFAULT_SOURCE: AtsSource = { type: "adzuna", country: "it" };
+
+function searchName(locations: string[], policies: RemotePolicy[]) {
+  const where = locations.join(", ");
+  const how = MODES.filter((mode) => policies.includes(mode.value))
+    .map((mode) => mode.label)
+    .join(", ");
+  if (where && how) return `${where} · ${how}`;
+  return where || how || "Ricerca";
 }
 
-export function SearchFormDialog({ initial }: { initial?: SavedSearch }) {
+export function SearchFormDialog({
+  initial,
+  sources = [DEFAULT_SOURCE],
+  keywords = [],
+}: {
+  initial?: SavedSearch;
+  /** Sources copied from searches already saved. New searches do not ask for them again. */
+  sources?: AtsSource[];
+  /** Keywords taken from the roles and skills of searches already run. */
+  keywords?: string[];
+}) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft>(initial ?? EMPTY);
+  const [locations, setLocations] = useState<string[]>(initial?.locations ?? []);
+  const [remotePolicies, setRemotePolicies] = useState<RemotePolicy[]>(initial?.remotePolicies.filter((policy) => policy !== "unknown") ?? []);
   const [pending, startTransition] = useTransition();
+  const shownKeywords = initial?.keywords.length ? initial.keywords : keywords;
 
-  const setSource = (index: number, next: AtsSource) => setDraft((d) => ({ ...d, sources: d.sources.map((s, i) => (i === index ? next : s)) }));
+  const openDialog = (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
+    setLocations(initial?.locations ?? []);
+    setRemotePolicies(initial?.remotePolicies.filter((policy) => policy !== "unknown") ?? []);
+  };
+
+  const toggle = (value: RemotePolicy) => {
+    setRemotePolicies((current) => (current.includes(value) ? current.filter((policy) => policy !== value) : [...current, value]));
+  };
 
   const save = () =>
     startTransition(async () => {
+      const name = searchName(locations, remotePolicies);
+      const draft = initial
+        ? { ...initial, name, locations, remotePolicies }
+        : {
+            name,
+            enabled: true,
+            keywords: [] as string[],
+            excludeKeywords: [] as string[],
+            locations,
+            remotePolicies,
+            sources,
+            intervalMinutes: 12 * 60,
+            maxDaysOld: 30,
+          };
       const res = await saveSearchAction(draft);
       if (res.ok) {
         toast.success("Ricerca salvata");
         setOpen(false);
-        if (!initial) setDraft(EMPTY);
       } else toast.error(res.error);
     });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={openDialog}>
       <DialogTrigger asChild>
         {initial ? (
           <Button size="sm" variant="outline">
@@ -76,122 +92,48 @@ export function SearchFormDialog({ initial }: { initial?: SavedSearch }) {
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{initial ? "Modifica ricerca" : "Nuova ricerca"}</DialogTitle>
-          <DialogDescription>Le parole chiave vengono cercate in titolo e descrizione; le esclusioni solo nel titolo.</DialogDescription>
+          <DialogDescription>Scegli dove vuoi lavorare e la modalità. Le parole chiave restano quelle delle ricerche già fatte.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
+        <div className="grid gap-5">
           <div className="space-y-1.5">
-            <Label htmlFor="s-name">Nome</Label>
-            <Input id="s-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Backend Milano / remoto" />
+            <Label htmlFor="search-location">Posizione</Label>
+            <TagInput id="search-location" value={locations} onChange={setLocations} placeholder="Palermo, Catania..." />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Parole chiave</Label>
-              <TagInput value={draft.keywords} onChange={(keywords) => setDraft({ ...draft, keywords })} placeholder="backend, golang..." />
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Modalità</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {MODES.map(({ value, label }) => {
+                const active = remotePolicies.includes(value);
+                return (
+                  <Button key={value} type="button" variant={active ? "default" : "outline"} className="px-2 text-xs sm:text-sm" aria-pressed={active} onClick={() => toggle(value)}>
+                    {label}
+                  </Button>
+                );
+              })}
             </div>
-            <div className="space-y-1.5">
-              <Label>Escludi (titolo)</Label>
-              <TagInput value={draft.excludeKeywords} onChange={(excludeKeywords) => setDraft({ ...draft, excludeKeywords })} placeholder="intern, stage..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Località</Label>
-              <TagInput value={draft.locations} onChange={(locations) => setDraft({ ...draft, locations })} placeholder="Milano, Milan..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Modalità</Label>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {REMOTE.map(({ value, label }) => {
-                  const active = draft.remotePolicies.includes(value);
-                  return (
-                    <Badge key={value} asChild variant={active ? "default" : "outline"} className="cursor-pointer">
-                      <button
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          setDraft({ ...draft, remotePolicies: active ? draft.remotePolicies.filter((r) => r !== value) : [...draft.remotePolicies, value] })
-                        }
-                      >
-                        {label}
-                      </button>
-                    </Badge>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-interval">Frequenza (ore)</Label>
-              <Input
-                id="s-interval"
-                type="number"
-                min={1}
-                value={Math.round(draft.intervalMinutes / 60)}
-                onChange={(e) => setDraft({ ...draft, intervalMinutes: Math.max(1, Number(e.target.value)) * 60 })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-age">Età massima offerta (giorni)</Label>
-              <Input id="s-age" type="number" min={1} value={draft.maxDaysOld} onChange={(e) => setDraft({ ...draft, maxDaysOld: Math.max(1, Number(e.target.value)) })} />
-            </div>
-          </div>
-
+          </fieldset>
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>Fonti</Label>
-              <Select value="" onValueChange={(type) => setDraft({ ...draft, sources: [...draft.sources, emptySource(type as AtsSource["type"])] })}>
-                <SelectTrigger size="sm" className="w-auto" aria-label="Aggiungi fonte">
-                  <SelectValue placeholder="Aggiungi fonte" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="greenhouse">Greenhouse (board azienda)</SelectItem>
-                  <SelectItem value="lever">Lever (sito azienda)</SelectItem>
-                  <SelectItem value="smartrecruiters">SmartRecruiters (azienda)</SelectItem>
-                  <SelectItem value="adzuna">Adzuna (aggregatore)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {draft.sources.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Esempio: per <span className="font-mono">boards.greenhouse.io/acme</span> aggiungi Greenhouse con token <span className="font-mono">acme</span>.
-              </p>
-            ) : null}
-            {draft.sources.map((source, i) => (
-              <div key={i} className="flex items-center gap-2 rounded-lg border p-2">
-                <span className="w-28 shrink-0 text-xs font-medium text-muted-foreground capitalize">{source.type}</span>
-                {source.type === "greenhouse" ? (
-                  <Input value={source.boardToken} placeholder="board token" onChange={(e) => setSource(i, { ...source, boardToken: e.target.value.trim() })} />
-                ) : null}
-                {source.type === "lever" ? (
-                  <>
-                    <Input value={source.site} placeholder="nome sito" onChange={(e) => setSource(i, { ...source, site: e.target.value.trim() })} />
-                    <Select value={source.region} onValueChange={(region) => setSource(i, { ...source, region: region as "global" | "eu" })}>
-                      <SelectTrigger className="w-24" aria-label="Regione">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="global">Global</SelectItem>
-                        <SelectItem value="eu">EU</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </>
-                ) : null}
-                {source.type === "smartrecruiters" ? (
-                  <Input value={source.companyId} placeholder="company id" onChange={(e) => setSource(i, { ...source, companyId: e.target.value.trim() })} />
-                ) : null}
-                {source.type === "adzuna" ? (
-                  <Input value={source.country} maxLength={2} placeholder="it" onChange={(e) => setSource(i, { ...source, country: e.target.value.trim().toLowerCase() })} />
-                ) : null}
-                <Button type="button" size="icon" variant="ghost" aria-label="Rimuovi fonte" onClick={() => setDraft({ ...draft, sources: draft.sources.filter((_, j) => j !== i) })}>
-                  <Trash2 className="size-4" />
-                </Button>
+            <p className="text-sm font-medium">Parole chiave</p>
+            {shownKeywords.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {shownKeywords.map((keyword) => (
+                  <Badge key={keyword} variant="secondary" className="font-normal">
+                    {keyword}
+                  </Badge>
+                ))}
               </div>
-            ))}
+            ) : (
+              <p className="text-sm text-muted-foreground">Ancora nessuna. Arrivano da profilo e candidature già inviate.</p>
+            )}
+            <p className="text-xs text-pretty text-muted-foreground">Non si reimpostano qui: si aggiornano da sole con le ricerche e le candidature già fatte.</p>
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={save} disabled={pending || !draft.name}>
-            Salva
+          <Button className="w-full sm:w-auto" onClick={save} disabled={pending || remotePolicies.length === 0}>
+            {pending ? "Salvo..." : "Salva"}
           </Button>
         </DialogFooter>
       </DialogContent>

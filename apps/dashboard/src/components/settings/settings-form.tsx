@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { CheckCircle2, CircleAlert, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AppSettings } from "@jopper/domain";
-import { resetTemplateAction, saveSettingsAction } from "@/app/actions/settings";
+import { resetTemplateAction, saveAdzunaAction, saveAiTokenAction, saveSettingsAction } from "@/app/actions/settings";
 import { TagInput } from "@/components/tag-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,6 +34,7 @@ interface Props {
   initial: AppSettings;
   piiFields: string[];
   envStatus: { ai: boolean | null; adzuna: boolean };
+  stored: { ai: boolean; adzunaId: boolean; adzunaKey: boolean };
   template: { name: string; inspection: { valid: boolean; unknownTags: string[]; missingRequired: string[]; tags: string[] } } | null;
   pdfAvailable: boolean;
 }
@@ -47,16 +48,20 @@ function EnvBadge({ ok, name }: { ok: boolean; name: string }) {
   );
 }
 
-export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvailable }: Props) {
+export function SettingsForm({ initial, piiFields, envStatus, stored, template, pdfAvailable }: Props) {
   const [s, setS] = useState<AppSettings>(initial);
+  const [aiToken, setAiToken] = useState("");
+  const [adzunaId, setAdzunaId] = useState("");
+  const [adzunaKey, setAdzunaKey] = useState("");
   const [pending, startTransition] = useTransition();
-  const dirty = JSON.stringify(s) !== JSON.stringify(initial);
+  const dirty = JSON.stringify(s) !== JSON.stringify(initial) || Boolean(aiToken || adzunaId || adzunaKey);
   const ai = s.ai;
 
   const setAiKind = (kind: AppSettings["ai"]["kind"]) => {
     if (kind === "none") setS({ ...s, ai: { kind } });
-    else if (kind === "cursor") setS({ ...s, ai: { kind, model: "composer-2.5", apiKeyEnv: "CURSOR_API_KEY" } });
-    else setS({ ...s, ai: { kind, baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1", apiKeyEnv: "OPENAI_API_KEY" } });
+    else if (kind === "cursor") setS({ ...s, ai: { kind, model: "composer-2.5", apiKeyEnv: "CURSOR_API_KEY", apiKeyEnc: "" } });
+    else if (kind === "chatgpt") setS({ ...s, ai: { kind, model: "gpt-4o", apiKeyEnv: "OPENAI_API_KEY", apiKeyEnc: "" } });
+    else setS({ ...s, ai: { kind, baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1", apiKeyEnv: "OPENAI_API_KEY", apiKeyEnc: "" } });
   };
   const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
@@ -76,7 +81,8 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Nessuno (solo locale)</SelectItem>
-                <SelectItem value="cursor">Cursor (SDK)</SelectItem>
+                <SelectItem value="cursor">Cursor</SelectItem>
+                <SelectItem value="chatgpt">ChatGPT (Free, Plus o Pro)</SelectItem>
                 <SelectItem value="openai_compatible">Compatibile OpenAI (anche Ollama/LM Studio)</SelectItem>
               </SelectContent>
             </Select>
@@ -93,15 +99,25 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
                   <Input id="ai-base" value={ai.baseUrl} onChange={(e) => setS({ ...s, ai: { ...ai, baseUrl: e.target.value } })} />
                 </div>
               ) : null}
-              <div className="space-y-2">
-                <Label htmlFor="ai-env">Nome della variabile, non la chiave</Label>
-                <Input id="ai-env" value={ai.apiKeyEnv} onChange={(e) => setS({ ...s, ai: { ...ai, apiKeyEnv: e.target.value } })} spellCheck={false} autoComplete="off" />
-                <p className="text-xs text-muted-foreground">Lascia CURSOR_API_KEY. La chiave stessa sta in apps/dashboard/.env.local.</p>
-                {envStatus.ai !== null && "apiKeyEnv" in initial.ai && initial.ai.apiKeyEnv === ai.apiKeyEnv ? (
-                  <EnvBadge ok={envStatus.ai} name={ai.apiKeyEnv} />
-                ) : (
-                  <p className="text-xs text-muted-foreground">Salva e riavvia la dashboard dopo aver impostato la variabile.</p>
-                )}
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="ai-token">{ai.kind === "chatgpt" ? "Token ChatGPT" : "Token"}</Label>
+                <Input
+                  id="ai-token"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={aiToken}
+                  placeholder={stored.ai && initial.ai.kind === ai.kind ? "Token già salvato: incolla solo per sostituirlo" : ai.kind === "chatgpt" ? "Token dell'account o API key sk-…" : "Incolla il token"}
+                  onChange={(e) => setAiToken(e.target.value)}
+                />
+                <p className="text-xs text-pretty text-muted-foreground">
+                  {ai.kind === "chatgpt"
+                    ? "Usa il token dell'account Free, Plus o Pro, oppure una API key sk-. Non serve riavviare."
+                    : "Il token resta cifrato su questo computer. Se lasci vuoto, Jopper prova la variabile d'ambiente."}
+                </p>
+                {stored.ai && initial.ai.kind === ai.kind ? <EnvBadge ok name="token salvato" /> : null}
+                {envStatus.ai && !(stored.ai && initial.ai.kind === ai.kind) ? <EnvBadge ok name={ai.apiKeyEnv} /> : null}
+                {!stored.ai && !envStatus.ai ? <EnvBadge ok={false} name={ai.kind === "chatgpt" ? "token ChatGPT" : ai.apiKeyEnv} /> : null}
               </div>
             </>
           ) : null}
@@ -207,9 +223,16 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Adzuna</Label>
-              <div className="pt-2">
-                <EnvBadge ok={envStatus.adzuna} name={`${s.adzuna.appIdEnv} / ${s.adzuna.appKeyEnv}`} />
+              <Label htmlFor="adzuna-id">Adzuna App ID</Label>
+              <Input id="adzuna-id" autoComplete="off" spellCheck={false} value={adzunaId} placeholder={stored.adzunaId ? "App ID già salvato" : "App ID"} onChange={(e) => setAdzunaId(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="adzuna-key">Adzuna App Key</Label>
+              <Input id="adzuna-key" type="password" autoComplete="off" spellCheck={false} value={adzunaKey} placeholder={stored.adzunaKey ? "App key già salvata" : "App key"} onChange={(e) => setAdzunaKey(e.target.value)} />
+              <div className="flex flex-wrap gap-2 pt-1">
+                {stored.adzunaId && stored.adzunaKey ? <EnvBadge ok name="credenziali salvate" /> : null}
+                {envStatus.adzuna && !(stored.adzunaId && stored.adzunaKey) ? <EnvBadge ok name="ADZUNA_APP_ID / ADZUNA_APP_KEY" /> : null}
+                {!(stored.adzunaId && stored.adzunaKey) && !envStatus.adzuna ? <EnvBadge ok={false} name="ADZUNA_APP_ID / ADZUNA_APP_KEY" /> : null}
               </div>
             </div>
           </div>
@@ -270,8 +293,19 @@ export function SettingsForm({ initial, piiFields, envStatus, template, pdfAvail
                 onClick={() =>
                   startTransition(async () => {
                     const res = await saveSettingsAction(s);
-                    if (res.ok) toast.success("Impostazioni salvate");
-                    else toast.error(res.error);
+                    if (!res.ok) return void toast.error(res.error);
+                    if (ai.kind !== "none" && aiToken) {
+                      const token = await saveAiTokenAction(aiToken);
+                      if (!token.ok) return void toast.error(token.error);
+                      setAiToken("");
+                    }
+                    if (adzunaId || adzunaKey) {
+                      const adzuna = await saveAdzunaAction(adzunaId, adzunaKey);
+                      if (!adzuna.ok) return void toast.error(adzuna.error);
+                      setAdzunaId("");
+                      setAdzunaKey("");
+                    }
+                    toast.success("Impostazioni salvate");
                   })
                 }
               >

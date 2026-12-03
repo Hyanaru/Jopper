@@ -34,6 +34,7 @@ export interface ExportBundle {
   searches: unknown[];
   applications: { application: unknown; formAnswers: unknown; documents: unknown[] }[];
   fitReports: unknown[];
+  interviewBriefs: unknown[];
   aiCalls: unknown[];
   audit: unknown[];
   settings: unknown;
@@ -71,13 +72,14 @@ export async function openStore(options: OpenStoreOptions = {}): Promise<Store> 
       documents: repos.documents.listForApplication(application.id),
     })),
     fitReports: (sqlite.prepare("SELECT data FROM fit_reports").all() as { data: string }[]).map((r) => JSON.parse(r.data)),
+    interviewBriefs: (sqlite.prepare("SELECT data FROM interview_briefs").all() as { data: string }[]).map((r) => JSON.parse(r.data)),
     aiCalls: repos.aiCalls.list(100_000),
     audit: repos.audit.list(100_000),
     settings: repos.settings.get(),
   });
 
   const wipeAll = ({ includeFiles = true } = {}) => {
-    const tables = ["profile_versions", "jobs", "jobs_fts", "saved_searches", "fit_reports", "applications", "documents", "audit_events", "ai_calls", "tasks", "settings"];
+    const tables = ["profile_versions", "jobs", "jobs_fts", "saved_searches", "fit_reports", "applications", "documents", "audit_events", "ai_calls", "tasks", "settings", "interview_briefs"];
     sqlite.transaction(() => {
       for (const table of tables) sqlite.exec(`DELETE FROM ${table}`);
     })();

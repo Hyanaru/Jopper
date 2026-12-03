@@ -265,3 +265,46 @@ export const formAnswersPrompt: PromptDefinition<FormAnswersInput, FormAnswersOu
   schema: FormAnswersOutput,
   sentFields: () => ["job.title", "job.company", "form.questions", "profile.answers", "profile.evidence"],
 };
+
+// ---------------------------------------------------------------------------
+// Interview preparation (narrative only — scores stay computed locally)
+// ---------------------------------------------------------------------------
+
+export const InterviewNarrativeOutput = z.object({
+  summary: z.string(),
+  focus: z.string(),
+  topics: z
+    .array(
+      z.object({
+        title: z.string(),
+        why: z.string(),
+        review: z.array(z.string()).max(4).default([]),
+        links: z.array(z.object({ label: z.string(), bridge: z.string() })).max(3).default([]),
+        priority: z.enum(["alta", "media", "bassa"]).default("media"),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+export type InterviewNarrativeOutput = z.infer<typeof InterviewNarrativeOutput>;
+
+export interface InterviewNarrativeInput {
+  job: { title: string; company: string; location: string; description: string };
+  requirements: { text: string; importance: string; coverage: string; note: string }[];
+  experiences: { label: string; text: string; skills: string[] }[];
+  draft: { summary: string; topics: { title: string; why: string; links: string[] }[] };
+}
+
+export const interviewBriefPrompt: PromptDefinition<InterviewNarrativeInput, InterviewNarrativeOutput> = {
+  id: "interview.brief",
+  version: "1",
+  system:
+    "Prepari un candidato a un colloquio. Scrivi in italiano, concreto, come appunti da ripassare la sera prima. " +
+    "Per ogni argomento indica perché conta per QUESTA posizione, 2-3 punti da ripassare e come collegarlo a un'esperienza già fatta. " +
+    "link.label deve essere copiato da una delle etichette in experiences, carattere per carattere. " +
+    "Se un argomento non ha un'esperienza diretta, collega quella più vicina e dillo nel bridge, senza inventare progetti, numeri o aziende. " +
+    `${NO_INVENTION} ${PLACEHOLDERS}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: InterviewNarrativeOutput,
+  sentFields: () => ["job.title", "job.company", "job.description", "profile.experiences", "requirements"],
+};

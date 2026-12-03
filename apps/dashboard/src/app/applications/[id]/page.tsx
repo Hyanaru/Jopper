@@ -61,6 +61,11 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
             <Link href={`/jobs/${job.id}`} className="text-primary hover:underline">
               Fit report
             </Link>
+            {app.status === "interview" ? (
+              <Link href={`/interviews/${app.id}`} className="font-medium text-primary hover:underline">
+                Preparazione colloquio
+              </Link>
+            ) : null}
             {!job.url.startsWith("manual://") ? (
               <a href={job.applyUrl || job.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                 Pagina candidatura <ExternalLink className="size-3.5" />

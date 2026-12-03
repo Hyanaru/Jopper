@@ -2,22 +2,37 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { AppSettings } from "@jopper/domain";
+import { AppSettings, type AppSettings as Settings } from "@jopper/domain";
 import { getContext, runAction } from "@/lib/server";
 
-/** Saves everything except secrets-ish fields managed by dedicated actions. */
+function keepSecrets(current: Settings, next: Settings): Settings {
+  const ai =
+    next.ai.kind === "none"
+      ? next.ai
+      : { ...next.ai, apiKeyEnc: current.ai.kind === next.ai.kind ? current.ai.apiKeyEnc : "" };
+  return {
+    ...next,
+    ai,
+    adzuna: { ...next.adzuna, appIdEnc: current.adzuna.appIdEnc, appKeyEnc: current.adzuna.appKeyEnc },
+  };
+}
+
+/** Saves everything except secrets, which stay encrypted and are updated by their own actions. */
 export async function saveSettingsAction(input: unknown) {
   return runAction(async () => {
     const ctx = await getContext();
     const current = ctx.store.settings.get();
-    const parsed = AppSettings.parse({
-      ...(input as object),
-      extensionToken: current.extensionToken,
-      cvTemplatePath: current.cvTemplatePath,
-      account: current.account,
-    });
+    const parsed = keepSecrets(
+      current,
+      AppSettings.parse({
+        ...(input as object),
+        extensionToken: current.extensionToken,
+        cvTemplatePath: current.cvTemplatePath,
+        account: current.account,
+      }),
+    );
     if (parsed.ai.kind !== "none" && !/^[A-Z][A-Z0-9_]{0,40}$/.test(parsed.ai.apiKeyEnv)) {
-      throw new Error("Quel campo è il nome della variabile, CURSOR_API_KEY. La chiave va in apps/dashboard/.env.local, poi va riavviata la dashboard.");
+      throw new Error("Il nome della variabile d'ambiente non è valido. Il token si incolla nel campo Token.");
     }
     if (parsed.scoring.reviewThreshold > parsed.scoring.applyThreshold) throw new Error("La soglia 'da valutare' deve essere ≤ della soglia 'candidati'");
     parsed.browser.playwrightAllowlist = parsed.browser.playwrightAllowlist.filter((h) => !/linkedin\.com$/i.test(h));
@@ -36,6 +51,41 @@ export async function rotateExtensionTokenAction(revoke = false) {
     revalidatePath("/settings");
     return token;
   });
+}
+
+/** Stores the provider token encrypted. An empty token keeps the one already saved. */
+export async function saveAiTokenAction(token: string, clear = false) {
+  return runAction(async () => {
+    const ctx = await getContext();
+    const current = ctx.store.settings.get();
+    if (current.ai.kind === "none") throw new Error("Scegli prima un provider e salva");
+    const value = token.trim();
+    ctx.store.settings.update((s) => {
+      if (s.ai.kind === "none") return s;
+      return { ...s, ai: { ...s.ai, apiKeyEnc: clear || !value ? "" : ctx.store.seal(value) } };
+    });
+    ctx.store.audit.record({ actor: "user", action: clear ? "settings.ai_token_cleared" : "settings.ai_token_saved", entityType: "settings", entityId: null, details: { provider: current.ai.kind } });
+    revalidatePath("/settings");
+  }, clear ? "Token rimosso" : "Token salvato");
+}
+
+/** Stores Adzuna credentials encrypted. An empty field keeps the saved value. */
+export async function saveAdzunaAction(appId: string, appKey: string, clear = false) {
+  return runAction(async () => {
+    const ctx = await getContext();
+    const id = appId.trim();
+    const key = appKey.trim();
+    ctx.store.settings.update((s) => ({
+      ...s,
+      adzuna: {
+        ...s.adzuna,
+        appIdEnc: clear ? "" : id ? ctx.store.seal(id) : s.adzuna.appIdEnc,
+        appKeyEnc: clear ? "" : key ? ctx.store.seal(key) : s.adzuna.appKeyEnc,
+      },
+    }));
+    ctx.store.audit.record({ actor: "user", action: clear ? "settings.adzuna_cleared" : "settings.adzuna_saved", entityType: "settings", entityId: null, details: {} });
+    revalidatePath("/settings");
+  }, clear ? "Credenziali Adzuna rimosse" : "Credenziali Adzuna salvate");
 }
 
 /** Stores the account used to register on career sites. An empty password keeps the one already saved. */

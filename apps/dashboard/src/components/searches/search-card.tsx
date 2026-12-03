@@ -24,7 +24,9 @@ function sourceLabel(s: SavedSearch["sources"][number]) {
   }
 }
 
-export function SearchCard({ search }: { search: SavedSearch }) {
+const MODE_LABEL: Record<string, string> = { remote: "Remoto", hybrid: "Ibrido", onsite: "In presenza" };
+
+export function SearchCard({ search, keywords = [] }: { search: SavedSearch; keywords?: string[] }) {
   const [pending, startTransition] = useTransition();
   return (
     <Card>
@@ -47,8 +49,12 @@ export function SearchCard({ search }: { search: SavedSearch }) {
         />
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
+          {search.locations.length ? search.locations.join(", ") : "Qualsiasi posizione"}
+          {search.remotePolicies.length ? ` · ${search.remotePolicies.map((policy) => MODE_LABEL[policy] ?? policy).join(", ")}` : ""}
+        </p>
         <div className="flex flex-wrap gap-1.5">
-          {search.keywords.map((k) => (
+          {(search.keywords.length ? search.keywords : keywords).map((k) => (
             <Badge key={k} variant="secondary">
               {k}
             </Badge>
@@ -59,7 +65,7 @@ export function SearchCard({ search }: { search: SavedSearch }) {
             </Badge>
           ))}
         </div>
-        <p className="text-muted-foreground">{search.locations.length ? search.locations.join(", ") : "Qualsiasi località"}</p>
+        {search.keywords.length === 0 ? <p className="text-xs text-muted-foreground">Parole chiave dalle ricerche già fatte.</p> : null}
         <ul className="space-y-1 text-xs text-muted-foreground">
           {search.sources.map((s, i) => (
             <li key={i} className="font-mono">
@@ -84,7 +90,7 @@ export function SearchCard({ search }: { search: SavedSearch }) {
         >
           <Play className="size-4" /> {pending ? "In esecuzione..." : "Esegui ora"}
         </Button>
-        <SearchFormDialog initial={search} />
+        <SearchFormDialog initial={search} keywords={keywords} />
         <Button
           size="icon"
           variant="ghost"

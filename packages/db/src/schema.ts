@@ -99,6 +99,13 @@ export const tasks = sqliteTable("tasks", {
   finishedAt: text("finished_at"),
 });
 
+export const interviewBriefs = sqliteTable("interview_briefs", {
+  id: text("id").primaryKey(),
+  applicationId: text("application_id").notNull(),
+  data: text("data", { mode: "json" }).notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).notNull(),

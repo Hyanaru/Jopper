@@ -4,6 +4,7 @@ export * from "./evidence";
 export * from "./job";
 export * from "./fit";
 export * from "./application";
+export * from "./interview";
 export * from "./audit";
 export * from "./settings";
 export * from "./text";

@@ -12,7 +12,7 @@ export interface SearchRunResult {
   fetched: number;
 }
 
-function containsTerm(haystack: string, term: string): boolean {
+export function containsTerm(haystack: string, term: string): boolean {
   const t = normalizeText(term);
   if (!t) return false;
   return new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(haystack);

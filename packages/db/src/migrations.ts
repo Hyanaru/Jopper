@@ -109,6 +109,18 @@ const MIGRATIONS: { id: number; sql: string }[] = [
       );
     `,
   },
+  {
+    id: 2,
+    sql: `
+      CREATE TABLE interview_briefs (
+        id TEXT PRIMARY KEY,
+        application_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX interview_briefs_app ON interview_briefs(application_id, created_at);
+    `,
+  },
 ];
 
 export function migrate(sqlite: Database.Database): void {

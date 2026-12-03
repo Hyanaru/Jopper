@@ -3,6 +3,7 @@ import { AiGateway, Redactor, createProvider, type AiProvider } from "@jopper/ai
 import type { Store } from "@jopper/db";
 import { DocumentVault } from "@jopper/documents";
 import { emptyProfile, type CandidateProfile } from "@jopper/domain";
+import { revealAiKey } from "./secrets";
 
 export interface JopperContext {
   store: Store;
@@ -33,7 +34,7 @@ export function createContext(store: Store, options: ContextOptions = {}): Joppe
       if (options.provider !== undefined) provider = options.provider;
       else {
         try {
-          provider = createProvider(settings.ai);
+          provider = createProvider(settings.ai, process.env, revealAiKey(store, settings));
         } catch {
           provider = null;
         }

@@ -1,19 +1,31 @@
 import { z } from "zod";
 import { ScoringConfig } from "./fit";
 
+const storedKey = {
+  /** Env var used when no key has been saved in Impostazioni. */
+  apiKeyEnv: z.string().default("OPENAI_API_KEY"),
+  /** AES-GCM ciphertext. Empty means "use the env var". The clear token is never stored. */
+  apiKeyEnc: z.string().default(""),
+};
+
 export const AiProviderSettings = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }),
   z.object({
     kind: z.literal("cursor"),
     model: z.string().default("composer-2.5"),
-    /** Name of the env var holding the Cursor API key; the key itself is never stored in the DB. */
+    ...storedKey,
     apiKeyEnv: z.string().default("CURSOR_API_KEY"),
+  }),
+  z.object({
+    kind: z.literal("chatgpt"),
+    model: z.string().default("gpt-4o"),
+    ...storedKey,
   }),
   z.object({
     kind: z.literal("openai_compatible"),
     baseUrl: z.string().url(),
     model: z.string(),
-    apiKeyEnv: z.string().default("OPENAI_API_KEY"),
+    ...storedKey,
   }),
 ]);
 export type AiProviderSettings = z.infer<typeof AiProviderSettings>;
@@ -50,8 +62,13 @@ export const AppSettings = z.object({
   scoring: ScoringConfig.default(ScoringConfig.parse({})),
   browser: BrowserSettings.default(BrowserSettings.parse({})),
   adzuna: z
-    .object({ appIdEnv: z.string().default("ADZUNA_APP_ID"), appKeyEnv: z.string().default("ADZUNA_APP_KEY") })
-    .default({ appIdEnv: "ADZUNA_APP_ID", appKeyEnv: "ADZUNA_APP_KEY" }),
+    .object({
+      appIdEnv: z.string().default("ADZUNA_APP_ID"),
+      appKeyEnv: z.string().default("ADZUNA_APP_KEY"),
+      appIdEnc: z.string().default(""),
+      appKeyEnc: z.string().default(""),
+    })
+    .default({ appIdEnv: "ADZUNA_APP_ID", appKeyEnv: "ADZUNA_APP_KEY", appIdEnc: "", appKeyEnc: "" }),
   cvTemplatePath: z.string().nullable().default(null),
   extensionToken: z.string().nullable().default(null),
   /** Login/registration identity. The password is AES-GCM ciphertext, never the clear value. */

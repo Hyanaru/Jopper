@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AiCallRecord } from "@jopper/domain";
-import { AiGateway, AiOutputError, AiUnavailableError, MockProvider, Redactor, extractJson, extractRequirementsPrompt } from "../src";
+import { AiGateway, AiOutputError, AiUnavailableError, ChatGptProvider, MockProvider, Redactor, extractJson, extractRequirementsPrompt } from "../src";
 
 const identity = {
   fullName: "Mario Rossi",
@@ -67,5 +67,21 @@ describe("AiGateway", () => {
   it("throws AiUnavailableError without a provider", async () => {
     const gateway = new AiGateway({ provider: null, redactor: new Redactor({}) });
     await expect(gateway.run(extractRequirementsPrompt, { title: "x", company: "y", description: "z" })).rejects.toBeInstanceOf(AiUnavailableError);
+  });
+});
+
+describe("ChatGPT provider", () => {
+  it("collects text from a ChatGPT plan response stream", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"Ciao"}\n\n'));
+        controller.enqueue(encoder.encode('data: {"type":"response.completed"}\n\n'));
+        controller.close();
+      },
+    });
+    const fetchImpl = (async () => new Response(body, { status: 200 })) as typeof fetch;
+    const text = await new ChatGptProvider("gpt-4o", "account-token", fetchImpl).generate({ system: "sistema", user: "utente", json: false });
+    expect(text).toBe("Ciao");
   });
 });

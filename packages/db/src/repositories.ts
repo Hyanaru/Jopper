@@ -19,6 +19,7 @@ import {
   type DocumentArtifact,
   type DocumentKind,
   type FitReport,
+  InterviewBrief,
   type Job,
   type JobStatus,
   type Task,
@@ -275,6 +276,29 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
     return { ...(row.data as Application), id: row.id, jobId: row.jobId, status: row.status as ApplicationStatus, createdAt: row.createdAt, updatedAt: row.updatedAt };
   }
 
+  const interviewBriefs = {
+    save(brief: InterviewBrief) {
+      db.insert(t.interviewBriefs).values({ id: brief.id, applicationId: brief.applicationId, data: brief, createdAt: brief.createdAt }).run();
+      audit.record({
+        actor: brief.source === "ai" ? "ai" : "user",
+        action: brief.source === "ai" ? "interview.ai_prepared" : "interview.prepared",
+        entityType: "application",
+        entityId: brief.applicationId,
+        details: { source: brief.source, topics: brief.topics.length },
+      });
+    },
+    latestForApplication(applicationId: string): InterviewBrief | null {
+      const row = db
+        .select()
+        .from(t.interviewBriefs)
+        .where(eq(t.interviewBriefs.applicationId, applicationId))
+        .orderBy(desc(t.interviewBriefs.createdAt))
+        .limit(1)
+        .get();
+      return row ? InterviewBrief.parse(row.data) : null;
+    },
+  };
+
   const applicationsRepo = {
     /** Only the user can promote a job to an application; this is called from user actions only. */
     create(jobId: string): Application {
@@ -475,6 +499,7 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
     jobs,
     searches,
     fitReports,
+    interviewBriefs,
     applications: applicationsRepo,
     documents: documentsRepo,
     aiCalls: aiCallsRepo,
