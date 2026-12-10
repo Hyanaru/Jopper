@@ -140,6 +140,50 @@ export const fitAssessmentPrompt: PromptDefinition<FitAssessmentInput, FitAssess
 };
 
 // ---------------------------------------------------------------------------
+// Omitted experience hints (questions only — never facts until the user confirms)
+// ---------------------------------------------------------------------------
+
+export const OmissionHintsOutput = z.object({
+  hints: z
+    .array(
+      z.object({
+        requirementId: z.string(),
+        experienceId: z.string().nullable().default(null),
+        question: z.string(),
+        draftFact: z.string().default(""),
+        reason: z.string().default(""),
+        skills: z.array(z.string()).default([]),
+      }),
+    )
+    .max(8)
+    .default([]),
+});
+export type OmissionHintsOutput = z.infer<typeof OmissionHintsOutput>;
+
+export interface OmissionHintsInput {
+  job: { title: string; company: string };
+  gaps: { requirementId: string; requirement: string; importance: string; classification: string; rationale: string }[];
+  experiences: { id: string; title: string; company: string; period: string; description: string; achievements: string[]; skills: string[] }[];
+}
+
+export const omissionHintsPrompt: PromptDefinition<OmissionHintsInput, OmissionHintsOutput> = {
+  id: "fit.omissions",
+  version: "1",
+  system:
+    "Analizzi gap di un fit report e proponi DOMANDE sul lavoro che il candidato potrebbe aver fatto ma non documentato. " +
+    "Non inventare fatti: ogni hint è un'ipotesi da confermare. Collega experienceId a un'esperienza elencata quando è plausibile " +
+    "(es. un Technical Lead / Architect potrebbe aver fatto PM, gestione commessa, KPI, code review, stakeholder). " +
+    "question: italiano, diretta, sì/no o 'se sì, cosa'. draftFact: bullet impersonale italiano pronto da salvare se conferma " +
+    "(es. «Gestione della commessa e monitoraggio KPI…»), mai terza persona (vietato Progetta/Guida). " +
+    "reason: perché l'inferenza è ragionevole dato titolo/contesto. Massimo 1 hint per requisito gap. " +
+    "Se non c'è un'ipotesi onesta, non creare hint. " +
+    `${NO_INVENTION}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: OmissionHintsOutput,
+  sentFields: () => ["job.title", "job.company", "fit.gaps", "profile.experiences"],
+};
+
+// ---------------------------------------------------------------------------
 // Tailored CV
 // ---------------------------------------------------------------------------
 
@@ -173,19 +217,31 @@ export interface TailorCvInput {
   styleExamples: string[];
 }
 
+const CV_IT_REGISTER =
+  "Registro italiano obbligatorio (headline, summary, bullet, progetti): formulazione impersonale/nominale, mai terza persona. " +
+  "Vietato iniziare con verbi come Progetta, Guida, Implementa, Mantiene, Coordina, Sviluppa, Gestisce, Dirige, Crea, Definisce. " +
+  "Usa sostantivi o frasi nominali: «Progettazione e sviluppo di…», «Responsabilità architetturale su…», «Implementazione di…», «Coordinamento di…». " +
+  "Esempi: «Progetta e mantiene workflow…» → «Progettazione e sviluppo di workflow…»; " +
+  "«Guida la responsabilità architetturale su…» → «Responsabilità architetturale su…»; " +
+  "«Progetta e implementa il backend…» → «Progettazione e sviluppo di backend…». " +
+  "Niente io/tu/lui, niente soggetto implicito che agisce.";
+
 export const tailorCvPrompt: PromptDefinition<TailorCvInput, TailoredCvOutput> = {
   id: "cv.tailor",
-  version: "3",
+  version: "4",
   system:
     "Scrivi il contenuto di un CV su misura per la posizione. Scegli e riformula i risultati più rilevanti per i requisiti, " +
     "mettendo prima ciò che dimostra i requisiti must. Ogni bullet deve citare in evidenceIds solo id di achievement/esperienze forniti. " +
-    "Bullet concisi, verbo d'azione, impatto misurabile solo se presente nelle evidenze. " +
+    "Bullet concisi; impatto misurabile solo se presente nelle evidenze. " +
+    "Se job.language è it: " +
+    CV_IT_REGISTER +
+    " Se job.language è en: bullet in inglese con past-tense action verbs (Designed, Led, Built), non present third person. " +
     "Le esperienze si identificano con experienceId: non modificare aziende, titoli o date (li inserisce il sistema). " +
     "Le skill devono essere scelte solo dall'elenco fornito. " +
     "Per i progetti rilevanti restituisci projectId, name e description: traduci name e description nella lingua del CV, " +
     "lasciando invariati nomi di prodotto, tecnologie e numeri. Non aggiungere progetti assenti dall'elenco e non inventare dettagli. " +
     "job.language è it oppure en: se è it scrivi headline, summary, bullet e progetti solo in italiano; altrimenti solo in inglese. Non mescolare le due lingue. " +
-    "Imita tono e lunghezza degli esempi di stile se presenti. " +
+    "Imita tono e lunghezza degli esempi di stile se presenti, ma il registro italiano impersonale prevale sugli esempi se questi usano la terza persona. " +
     `${NO_INVENTION} ${PLACEHOLDERS}`,
   render: (input) => JSON.stringify(input, null, 1),
   schema: TailoredCvOutput,

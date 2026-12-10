@@ -1,6 +1,8 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleSlash, GraduationCap, Repeat2 } from "lucide-react";
 import type { FitReport } from "@jopper/domain";
 import { DecisionBadge } from "@/components/badges";
+import { OmissionHintCard } from "@/components/jobs/omission-hint-card";
+import { ManualEvidenceForm } from "@/components/jobs/manual-evidence-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,8 +23,21 @@ const GAP_META = {
   unknown: { label: "Da verificare", icon: CircleDashed, className: "text-muted-foreground" },
 } as const;
 
-export function FitReportView({ report, evidence, stale }: { report: FitReport; evidence: Record<string, string>; stale: boolean }) {
+export function FitReportView({
+  report,
+  evidence,
+  stale,
+  jobId,
+  experiences,
+}: {
+  report: FitReport;
+  evidence: Record<string, string>;
+  stale: boolean;
+  jobId: string;
+  experiences: { id: string; label: string }[];
+}) {
   const total = Math.round(report.scores.total * 100);
+  const hintsByReq = new Map((report.omissionHints ?? []).map((h) => [h.requirementId, h]));
   return (
     <div className="space-y-6">
       {stale ? (
@@ -83,7 +98,9 @@ export function FitReportView({ report, evidence, stale }: { report: FitReport; 
       <Card>
         <CardHeader>
           <CardTitle>Requisiti ed evidenze</CardTitle>
-          <CardDescription>Ogni requisito è collegato ai fatti del tuo profilo; i gap indicano se sono colmabili.</CardDescription>
+          <CardDescription>
+            Ogni requisito è collegato ai fatti del tuo profilo. Se manca qualcosa che hai fatto ma non hai documentato, conferma l&apos;ipotesi o aggiungi tu il fatto: va nel vault e nel profilo, poi il fit si aggiorna.
+          </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           <ul className="divide-y">
@@ -144,6 +161,19 @@ export function FitReportView({ report, evidence, stale }: { report: FitReport; 
                         </div>
                       ) : null}
                       {match?.note ? <p className="text-xs text-muted-foreground italic">{match.note}</p> : null}
+                      {match?.coverage !== "covered" ? (
+                        <div className="space-y-2 pt-2">
+                          {hintsByReq.get(req.id) ? (
+                            <OmissionHintCard jobId={jobId} hint={hintsByReq.get(req.id)!} experiences={experiences} />
+                          ) : null}
+                          <ManualEvidenceForm
+                            jobId={jobId}
+                            requirementId={req.id}
+                            experiences={experiences}
+                            defaultExperienceId={hintsByReq.get(req.id)?.experienceId ?? experiences[0]?.id}
+                          />
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </li>

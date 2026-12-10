@@ -140,6 +140,17 @@ describe("quality and helpers", () => {
     expect(q.warnings.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("flags personal Italian CV verbs that should be impersonal", () => {
+    const q = qualityReport({
+      text: "- Progetta e mantiene workflow AI\n- Guida la responsabilità architetturale su 3 microservizi",
+      report: null,
+      exampleTexts: [],
+      validationIssues: [],
+    });
+    expect(q.warnings.some((w) => w.includes("Registro personale"))).toBe(true);
+    expect(q.warnings.join(" ")).toMatch(/Progetta|Guida/);
+  });
+
   it("splits manual cover letters and formats periods", () => {
     const c = coverLetterFromText("Gentile team,\n\nPrimo paragrafo.\n\nSecondo.\n\nCordiali saluti\nMario", "it");
     expect(c.greeting).toBe("Gentile team,");

@@ -1,0 +1,28 @@
+---
+description: Registro impersonale obbligatorio per CV in italiano (generazione, revisione, prompt)
+globs: packages/ai/src/prompts.ts,packages/documents/**/*.ts,packages/core/src/document-service.ts,apps/dashboard/src/components/applications/**
+alwaysApply: true
+---
+
+# CV italiano: registro impersonale
+
+Quando generi, rivedi o prompti un CV in italiano:
+
+- Usa formulazioni **impersonali/nominali**, non la terza persona.
+- Vietato: «Progetta…», «Guida…», «Implementa…», «Mantiene…», «Coordina…», «Sviluppa…», «Gestisce…».
+- Preferisci: «Progettazione e sviluppo di…», «Responsabilità architetturale su…», «Implementazione di…», «Coordinamento di…».
+
+## Esempi
+
+```
+❌ Progetta e mantiene workflow AI multi-agent per requisiti, sviluppo, test e verifiche in ambienti regolamentati, adottati da ulteriori 4–5 team aziendali.
+✅ Progettazione e sviluppo di workflow AI multi-agent per requisiti, sviluppo, test e verifiche in ambienti regolamentati, adottati da ulteriori 4–5 team aziendali.
+
+❌ Guida la responsabilità architetturale su 3 microservizi e 2 Backend for Frontend, dal disegno della soluzione alla delivery.
+✅ Responsabilità architetturale su 3 microservizi e 2 Backend for Frontend, dal disegno della soluzione alla delivery.
+
+❌ Progetta e implementa il backend REST API per sito web e applicazione mobile in contesto internazionale.
+✅ Progettazione e sviluppo di backend REST API per sito web e applicazione mobile in contesto internazionale.
+```
+
+Il prompt `cv.tailor` (v4+) e il quality check in `packages/documents` devono restare allineati a questa regola. Per l’inglese: past-tense action verbs, non present third person.

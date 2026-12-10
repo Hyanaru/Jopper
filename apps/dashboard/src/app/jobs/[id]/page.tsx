@@ -74,7 +74,16 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           {report ? (
-            <FitReportView report={report} evidence={evidence} stale={report.profileVersion !== version} />
+            <FitReportView
+              report={report}
+              evidence={evidence}
+              stale={report.profileVersion !== version}
+              jobId={job.id}
+              experiences={profile.experiences.map((e) => ({
+                id: e.id,
+                label: `${e.title} · ${e.company}${e.end ? "" : " (attuale)"}`,
+              }))}
+            />
           ) : (
             <Card>
               <CardContent className="py-10 text-center text-sm text-muted-foreground">

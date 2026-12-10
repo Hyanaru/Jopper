@@ -1,4 +1,4 @@
-import { AiUnavailableError, extractRequirementsPrompt, fitAssessmentPrompt, type AiGateway } from "@jopper/ai";
+import { AiUnavailableError, extractRequirementsPrompt, fitAssessmentPrompt, omissionHintsPrompt, type AiGateway } from "@jopper/ai";
 import {
   buildEvidenceIndex,
   newId,
@@ -8,12 +8,14 @@ import {
   type FitReport,
   type Gap,
   type Job,
+  type OmissionHint,
   type Requirement,
   type RequirementMatch,
   type ScoringConfig,
 } from "@jopper/domain";
 import { deterministicCoverage, rankEvidence } from "./evidence-match";
 import { hardFilter } from "./hard-filter";
+import { heuristicOmissionHints } from "./omissions";
 import { heuristicRequirements } from "./requirements";
 import { combine, decide, heuristicDomainScore, impactScore, preferencesScore, seniorityScore, skillsScore } from "./score";
 import { requiredYearsFromText } from "./seniority";
@@ -132,6 +134,59 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
   );
   const { decision, reasons } = decide({ hardFilter: filter, scores, requirements, gaps, config, aiAssessed, descriptionIsPartial: job.descriptionIsPartial });
 
+  // 5. Questions about work that may exist but was omitted from the documents (never auto-facts).
+  const openGaps = gaps.filter((g) => matches.find((m) => m.requirementId === g.requirementId)?.coverage !== "covered");
+  let omissionHints: OmissionHint[] = heuristicOmissionHints(requirements, openGaps, profile);
+  if (useAi && openGaps.length && profile.experiences.length) {
+    try {
+      const res = await gateway!.run(omissionHintsPrompt, {
+        job: { title: job.title, company: job.company },
+        gaps: openGaps.map((g) => {
+          const req = requirements.find((r) => r.id === g.requirementId)!;
+          return {
+            requirementId: g.requirementId,
+            requirement: req.text,
+            importance: req.importance,
+            classification: g.classification,
+            rationale: g.rationale,
+          };
+        }),
+        experiences: profile.experiences.slice(0, 8).map((e) => ({
+          id: e.id,
+          title: e.title,
+          company: e.company,
+          period: `${e.start} – ${e.end ?? "present"}`,
+          description: e.description.slice(0, 400),
+          achievements: e.achievements.map((a) => a.text).slice(0, 6),
+          skills: e.skills,
+        })),
+      });
+      promptVersions.omissions = res.promptVersion;
+      const expIds = new Set(profile.experiences.map((e) => e.id));
+      const reqIds = new Set(openGaps.map((g) => g.requirementId));
+      const seen = new Set<string>();
+      omissionHints = res.output.hints
+        .filter((h) => reqIds.has(h.requirementId) && h.question.trim())
+        .filter((h) => {
+          if (seen.has(h.requirementId)) return false;
+          seen.add(h.requirementId);
+          return true;
+        })
+        .map((h) => ({
+          id: newId("omit"),
+          requirementId: h.requirementId,
+          experienceId: h.experienceId && expIds.has(h.experienceId) ? h.experienceId : null,
+          question: h.question.trim(),
+          draftFact: h.draftFact.trim(),
+          reason: h.reason.trim(),
+          skills: h.skills.filter(Boolean).slice(0, 8),
+        }));
+      if (omissionHints.length === 0) omissionHints = heuristicOmissionHints(requirements, openGaps, profile);
+    } catch (error) {
+      if (!(error instanceof AiUnavailableError)) notes.push(`Hint omissioni AI falliti: ${(error as Error).message}`);
+    }
+  }
+
   return {
     id: newId("fit"),
     jobId: job.id,
@@ -145,6 +200,7 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
     rationale: [aiRationale, ...reasons, ...notes].filter(Boolean).join("\n"),
     aiProvider: aiAssessed ? (gateway?.providerLabel ?? null) : null,
     promptVersions,
+    omissionHints,
     createdAt: nowIso(),
   };
 }

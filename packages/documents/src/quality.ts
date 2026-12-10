@@ -26,6 +26,10 @@ const CLICHES = [
 
 const GENERIC = new Set(["experience", "years", "year", "strong", "knowledge", "ability", "working", "work", "good", "excellent", "esperienza", "anni", "conoscenza", "capacita", "ottima", "buona"]);
 
+/** Italian CV bullets must be impersonal/nominal, not 3rd-person verbs. */
+const PERSONAL_IT_VERB =
+  /(?:^|\n)\s*[-•]?\s*(Progetta|Guida|Implementa|Mantiene|Coordina|Sviluppa|Gestisce|Dirige|Supervisiona|Crea|Definisce|Costruisce|Conduce|Supporta|Collabora|Segue|Assicura|Consegna|Lancia|Ottimizza|Automatizza|Integra|Monitora)\b/gi;
+
 export interface QualityInput {
   text: string;
   report: FitReport | null;
@@ -57,6 +61,14 @@ export function qualityReport({ text, report, exampleTexts, validationIssues }: 
 
   const cliches = CLICHES.filter((c) => norm.includes(normalizeText(c)));
   if (cliches.length) warnings.push(`Frasi fatte: ${cliches.join(", ")}`);
+
+  const personalHits = [...text.matchAll(PERSONAL_IT_VERB)].map((m) => m[1]!).filter(Boolean);
+  if (personalHits.length) {
+    const unique = [...new Set(personalHits)];
+    warnings.push(
+      `Registro personale nel CV italiano (${unique.join(", ")}): usa formulazioni impersonali, es. «Progettazione e sviluppo di…», «Responsabilità architetturale su…»`,
+    );
+  }
 
   const exampleWords = exampleTexts.map((t) => t.split(/\s+/).filter(Boolean).length).filter((n) => n > 50);
   const avg = exampleWords.length ? exampleWords.reduce((a, b) => a + b, 0) / exampleWords.length : null;

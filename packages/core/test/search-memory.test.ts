@@ -189,6 +189,7 @@ describe("search memory file and discovery", () => {
       rationale: "coperto",
       aiProvider: null,
       promptVersions: {},
+      omissionHints: [],
       createdAt: "2026-12-01T00:00:00.000Z",
     };
     store.fitReports.save(report);

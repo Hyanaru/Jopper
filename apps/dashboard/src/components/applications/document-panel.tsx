@@ -73,7 +73,7 @@ export function DocumentPanel({ kind, applicationId, docs, evidence, experiences
           <CardTitle>{kind === "cv" ? "CV su misura" : "Cover letter"}</CardTitle>
           <CardDescription>
             {kind === "cv"
-              ? "Seleziona e riformula i tuoi risultati più rilevanti per questa offerta usando il tuo template. Ogni bullet cita un fatto del profilo."
+              ? "Seleziona e riformula i tuoi risultati più rilevanti per questa offerta usando il tuo template. In italiano i bullet sono impersonali (Progettazione e sviluppo di…), non «Progetta…». Ogni bullet cita un fatto del profilo."
               : "Una lettera specifica per azienda e ruolo, con 2 prove concrete e un piano onesto per i gap colmabili."}
           </CardDescription>
         </CardHeader>

@@ -18,7 +18,7 @@ import {
   type AuditEvent,
   type DocumentArtifact,
   type DocumentKind,
-  type FitReport,
+  FitReport,
   InterviewBrief,
   type Job,
   type JobStatus,
@@ -259,7 +259,7 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
     },
     latestForJob(jobId: string): FitReport | null {
       const row = db.select().from(t.fitReports).where(eq(t.fitReports.jobId, jobId)).orderBy(desc(t.fitReports.createdAt)).limit(1).get();
-      return row ? (row.data as FitReport) : null;
+      return row ? FitReport.parse(row.data) : null;
     },
     historyForJob(jobId: string): FitReport[] {
       return db
@@ -268,7 +268,7 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
         .where(eq(t.fitReports.jobId, jobId))
         .orderBy(desc(t.fitReports.createdAt))
         .all()
-        .map((row) => row.data as FitReport);
+        .map((row) => FitReport.parse(row.data));
     },
   };
 

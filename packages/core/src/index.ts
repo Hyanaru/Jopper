@@ -2,6 +2,7 @@ export * from "./context";
 export * from "./secrets";
 export * from "./search-memory";
 export * from "./profile-service";
+export * from "./profile-enrichment";
 export * from "./discovery-service";
 export * from "./fit-service";
 export * from "./document-service";

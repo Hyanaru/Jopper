@@ -35,6 +35,7 @@ const fit: FitReport = {
   rationale: "Forte su Go, Kafka solo trasferibile.",
   aiProvider: null,
   promptVersions: {},
+  omissionHints: [],
   createdAt: "2026-12-01T00:00:00.000Z",
 };
 

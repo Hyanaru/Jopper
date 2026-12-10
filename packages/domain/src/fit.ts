@@ -55,6 +55,23 @@ export const HardFilterResult = z.object({
 });
 export type HardFilterResult = z.infer<typeof HardFilterResult>;
 
+/**
+ * A question about work that may have happened in a documented role but is missing from the profile.
+ * Never treated as a fact until the user confirms it.
+ */
+export const OmissionHint = z.object({
+  id: z.string(),
+  requirementId: z.string(),
+  /** Experience the question is about; null when no clear role matches. */
+  experienceId: z.string().nullable().default(null),
+  question: z.string(),
+  /** Suggested impersonal Italian bullet the user can accept or edit. */
+  draftFact: z.string().default(""),
+  reason: z.string().default(""),
+  skills: z.array(z.string()).default([]),
+});
+export type OmissionHint = z.infer<typeof OmissionHint>;
+
 export const FitReport = z.object({
   id: z.string(),
   jobId: z.string(),
@@ -68,6 +85,7 @@ export const FitReport = z.object({
   rationale: z.string(),
   aiProvider: z.string().nullable(),
   promptVersions: z.record(z.string(), z.string()).default({}),
+  omissionHints: z.array(OmissionHint).default([]),
   createdAt: z.string(),
 });
 export type FitReport = z.infer<typeof FitReport>;

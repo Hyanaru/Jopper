@@ -122,8 +122,35 @@ describe("evaluateJob", () => {
     expect(report.gaps.find((g) => g.requirementId === "req_3")?.classification).toBe("unknown");
     expect(report.decision).toBe("apply");
     expect(report.aiProvider).toBe("mock:mock");
-    expect(report.promptVersions).toEqual({ requirements: "job.requirements@1", assessment: "fit.assess@1" });
+    expect(report.promptVersions.requirements).toBe("job.requirements@1");
+    expect(report.promptVersions.assessment).toBe("fit.assess@1");
     expect(provider.requests.every((r) => !r.user.includes("Mario") && !r.user.includes("mario@example.com"))).toBe(true);
+  });
+
+  it("asks about omitted adjacent work for PM-style gaps on lead roles", async () => {
+    const { heuristicOmissionHints } = await import("../src/omissions");
+    const requirements = [
+      {
+        id: "r1",
+        text: "Esperienza di almeno 3-5 anni nel ruolo di Project Manager, PMO o Delivery Manager in contesti ICT",
+        category: "experience" as const,
+        importance: "must" as const,
+      },
+    ];
+    const gaps = [
+      {
+        requirementId: "r1",
+        classification: "blocking" as const,
+        rationale: "Nessun titolo PM documentato",
+        transferFrom: [],
+        learningPlan: "",
+      },
+    ];
+    const hints = heuristicOmissionHints(requirements, gaps, profile);
+    expect(hints.length).toBeGreaterThan(0);
+    expect(hints[0]?.question).toMatch(/Project|Delivery|KPI|commessa/i);
+    expect(hints[0]?.experienceId).toBe("exp_fin");
+    expect(hints[0]?.draftFact).not.toMatch(/^(Progetta|Guida)\b/);
   });
 
   it("skips AI calls entirely when a hard filter fails", async () => {
