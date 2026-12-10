@@ -41,7 +41,10 @@ export async function handleTask(ctx: JopperContext, task: Task, log: Logger): P
       const job = ctx.store.jobs.get(jobId);
       if (!job) return { skipped: "missing job" };
       if (ctx.store.profile.current() === null) return { skipped: "no profile" };
-      const report = await evaluateAndStore(ctx, jobId);
+      ctx.store.tasks.setProgress(task.id, { percent: 10, label: "Worker avviato…" });
+      const report = await evaluateAndStore(ctx, jobId, {
+        onProgress: (progress) => ctx.store.tasks.setProgress(task.id, progress),
+      });
       log.info(`Valutata ${job.title} @ ${job.company}: ${report.decision} (${Math.round(report.scores.total * 100)})`);
       return { decision: report.decision, total: report.scores.total, title: job.title, company: job.company };
     }

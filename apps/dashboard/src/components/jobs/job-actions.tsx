@@ -16,15 +16,18 @@ export function JobActions({
   hasReport,
   applicationId,
   profileReady,
+  evaluatePending = false,
 }: {
   jobId: string;
   status: JobStatus;
   hasReport: boolean;
   applicationId: string | null;
   profileReady: boolean;
+  evaluatePending?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const busy = pending || evaluatePending;
 
   const run = (fn: () => Promise<void>) => startTransition(fn);
 
@@ -32,18 +35,20 @@ export function JobActions({
     <div className="flex flex-wrap gap-2">
       <Button
         variant={hasReport ? "outline" : "default"}
-        disabled={pending || !profileReady}
-        title={profileReady ? undefined : "Salva prima il profilo"}
+        disabled={busy || !profileReady}
+        title={profileReady ? (evaluatePending ? "Valutazione già in corso" : undefined) : "Salva prima il profilo"}
         onClick={() =>
           run(async () => {
             const res = await evaluateJobAction(jobId);
-            if (res.ok) toast.success(`Valutazione: ${Math.round(res.data.total * 100)}/100`);
-            else toast.error(res.error);
+            if (res.ok) {
+              toast.success("Valutazione in coda");
+              router.refresh();
+            } else toast.error(res.error);
           })
         }
       >
-        {pending ? <Loader2 className="size-4 animate-spin" /> : <Gauge className="size-4" />}
-        {hasReport ? "Rivaluta" : "Valuta fit"}
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Gauge className="size-4" />}
+        {evaluatePending ? "In valutazione…" : hasReport ? "Rivaluta" : "Valuta fit"}
       </Button>
       {status !== "shortlisted" && status !== "applying" && status !== "applied" ? (
         <Button

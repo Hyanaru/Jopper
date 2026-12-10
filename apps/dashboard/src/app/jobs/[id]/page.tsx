@@ -4,11 +4,11 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { buildEvidenceIndex } from "@jopper/domain";
 import { DecisionBadge, remoteLabel, statusLabel } from "@/components/badges";
+import { EvaluateProgressBanner, evaluateTaskView } from "@/components/jobs/evaluate-progress";
 import { FitReportView } from "@/components/jobs/fit-report";
 import { JobActions } from "@/components/jobs/job-actions";
 import { Badge } from "@/components/ui/badge";
 import { LiveRefresh } from "@/components/live-refresh";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getContext } from "@/lib/server";
 
@@ -29,17 +29,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const application = ctx.store.applications.forJob(id);
   const { profile, version } = ctx.profile();
   const evidence = Object.fromEntries(buildEvidenceIndex(profile).map((e) => [e.id, e.text]));
-  const pending = ctx.store.tasks.list(100).some((t) => (t.status === "queued" || t.status === "running") && t.payload.jobId === id);
+  const evaluateTask = ctx.store.tasks.list(40).find((t) => t.type === "evaluate" && t.payload.jobId === id && (t.status === "queued" || t.status === "running")) ?? null;
+  const progress = evaluateTaskView(evaluateTask);
+  const pending = Boolean(progress);
 
   return (
     <div className="space-y-6">
-      <LiveRefresh active={pending} />
-      {pending ? (
-        <Alert>
-          <AlertTitle>Elaborazione in corso</AlertTitle>
-          <AlertDescription>Il fit o il CV sono in coda nel worker. Questa pagina si aggiorna da sola.</AlertDescription>
-        </Alert>
-      ) : null}
+      <LiveRefresh active={pending} intervalMs={1500} />
+      {progress ? <EvaluateProgressBanner task={progress} /> : null}
       <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Offerte
       </Link>
@@ -68,7 +65,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </a>
           ) : null}
         </div>
-        <JobActions jobId={job.id} status={job.status} hasReport={Boolean(report)} applicationId={application?.id ?? null} profileReady={version > 0} />
+        <JobActions
+          jobId={job.id}
+          status={job.status}
+          hasReport={Boolean(report)}
+          applicationId={application?.id ?? null}
+          profileReady={version > 0}
+          evaluatePending={pending}
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

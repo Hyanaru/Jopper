@@ -453,6 +453,17 @@ export function createRepositories(db: Db, sqlite: Database.Database, cipher: Fi
     fail(id: string, error: string) {
       db.update(t.tasks).set({ status: "failed", error, finishedAt: nowIso() }).where(eq(t.tasks.id, id)).run();
     },
+    /** Updates progress fields on a running task payload (percent 0–100 + label). */
+    setProgress(id: string, progress: { percent: number; label: string }) {
+      const row = db.select().from(t.tasks).where(eq(t.tasks.id, id)).get();
+      if (!row || row.status !== "running") return;
+      const payload = { ...(row.payload as Record<string, unknown>), _progress: { percent: Math.max(0, Math.min(100, Math.round(progress.percent))), label: progress.label } };
+      db.update(t.tasks).set({ payload }).where(eq(t.tasks.id, id)).run();
+    },
+    latestForJob(jobId: string, type?: TaskType): Task | null {
+      const rows = db.select().from(t.tasks).orderBy(desc(t.tasks.createdAt)).limit(40).all() as Task[];
+      return rows.find((task) => task.payload.jobId === jobId && (!type || task.type === type)) ?? null;
+    },
     get(id: string): Task | null {
       return (db.select().from(t.tasks).where(eq(t.tasks.id, id)).get() as Task | undefined) ?? null;
     },

@@ -34,8 +34,9 @@ export function FitReportView({
   evidence: Record<string, string>;
   stale: boolean;
   jobId: string;
-  experiences: { id: string; label: string }[];
+  experiences?: { id: string; label: string }[];
 }) {
+  const experienceOptions = experiences ?? [];
   const total = Math.round(report.scores.total * 100);
   const hintsByReq = new Map((report.omissionHints ?? []).map((h) => [h.requirementId, h]));
   return (
@@ -164,13 +165,13 @@ export function FitReportView({
                       {match?.coverage !== "covered" ? (
                         <div className="space-y-2 pt-2">
                           {hintsByReq.get(req.id) ? (
-                            <OmissionHintCard jobId={jobId} hint={hintsByReq.get(req.id)!} experiences={experiences} />
+                            <OmissionHintCard jobId={jobId} hint={hintsByReq.get(req.id)!} experiences={experienceOptions} />
                           ) : null}
                           <ManualEvidenceForm
                             jobId={jobId}
                             requirementId={req.id}
-                            experiences={experiences}
-                            defaultExperienceId={hintsByReq.get(req.id)?.experienceId ?? experiences[0]?.id}
+                            experiences={experienceOptions}
+                            defaultExperienceId={hintsByReq.get(req.id)?.experienceId ?? experienceOptions[0]?.id}
                           />
                         </div>
                       ) : null}

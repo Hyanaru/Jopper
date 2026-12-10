@@ -20,15 +20,19 @@ import { heuristicRequirements } from "./requirements";
 import { combine, decide, heuristicDomainScore, impactScore, preferencesScore, seniorityScore, skillsScore } from "./score";
 import { requiredYearsFromText } from "./seniority";
 
+export type EvaluateProgress = { percent: number; label: string };
+
 export interface EvaluateInput {
   job: Job;
   profile: CandidateProfile;
   profileVersion: number;
   config: ScoringConfig;
   gateway?: AiGateway;
+  onProgress?: (progress: EvaluateProgress) => void;
 }
 
-export async function evaluateJob({ job, profile, profileVersion, config, gateway }: EvaluateInput): Promise<FitReport> {
+export async function evaluateJob({ job, profile, profileVersion, config, gateway, onProgress }: EvaluateInput): Promise<FitReport> {
+  const progress = (percent: number, label: string) => onProgress?.({ percent, label });
   const filter = hardFilter(job, profile);
   const evidence = buildEvidenceIndex(profile);
   const evidenceIds = new Set(evidence.map((e) => e.id));
@@ -37,6 +41,7 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
   const notes: string[] = [];
 
   // 1. Requirements
+  progress(18, useAi ? "Estrazione dei requisiti dall'annuncio…" : "Lettura requisiti (locale)…");
   let requirements: Requirement[] = [];
   let jobDomain = "";
   let jobSeniority: string | undefined;
@@ -52,6 +57,7 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
     }
   }
   if (requirements.length === 0) requirements = heuristicRequirements(job);
+  progress(40, "Requisiti pronti · confronto con il profilo…");
 
   // 2. Deterministic evidence ranking (also the candidate set offered to the AI).
   const ranked = new Map(requirements.map((r) => [r.id, rankEvidence(r, evidence)]));
@@ -67,6 +73,7 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
   let aiRationale = "";
 
   if (useAi && filter.passed && requirements.length) {
+    progress(48, "Valutazione AI delle evidenze…");
     const candidateIds = new Set<string>();
     for (const list of ranked.values()) list.forEach((r) => candidateIds.add(r.evidence.id));
     // Give the model the whole profile when it is small, otherwise the ranked candidates plus the experiences.
@@ -121,6 +128,7 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
     }
   }
 
+  progress(68, "Calcolo punteggi e decisione…");
   // 4. Scores and decision.
   const scores = combine(
     {
@@ -134,38 +142,42 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
   );
   const { decision, reasons } = decide({ hardFilter: filter, scores, requirements, gaps, config, aiAssessed, descriptionIsPartial: job.descriptionIsPartial });
 
-  // 5. Questions about work that may exist but was omitted from the documents (never auto-facts).
+  // 5. Questions about omitted work. Heuristic first; AI is optional and time-boxed so Rivaluta cannot hang.
   const openGaps = gaps.filter((g) => matches.find((m) => m.requirementId === g.requirementId)?.coverage !== "covered");
   let omissionHints: OmissionHint[] = heuristicOmissionHints(requirements, openGaps, profile);
   if (useAi && openGaps.length && profile.experiences.length) {
+    progress(78, "Ricerca di esperienze possibili ma non documentate…");
     try {
-      const res = await gateway!.run(omissionHintsPrompt, {
-        job: { title: job.title, company: job.company },
-        gaps: openGaps.map((g) => {
-          const req = requirements.find((r) => r.id === g.requirementId)!;
-          return {
-            requirementId: g.requirementId,
-            requirement: req.text,
-            importance: req.importance,
-            classification: g.classification,
-            rationale: g.rationale,
-          };
+      const res = await withTimeout(
+        gateway!.run(omissionHintsPrompt, {
+          job: { title: job.title, company: job.company },
+          gaps: openGaps.map((g) => {
+            const req = requirements.find((r) => r.id === g.requirementId)!;
+            return {
+              requirementId: g.requirementId,
+              requirement: req.text,
+              importance: req.importance,
+              classification: g.classification,
+              rationale: g.rationale,
+            };
+          }),
+          experiences: profile.experiences.slice(0, 8).map((e) => ({
+            id: e.id,
+            title: e.title,
+            company: e.company,
+            period: `${e.start} – ${e.end ?? "present"}`,
+            description: e.description.slice(0, 400),
+            achievements: e.achievements.map((a) => a.text).slice(0, 6),
+            skills: e.skills,
+          })),
         }),
-        experiences: profile.experiences.slice(0, 8).map((e) => ({
-          id: e.id,
-          title: e.title,
-          company: e.company,
-          period: `${e.start} – ${e.end ?? "present"}`,
-          description: e.description.slice(0, 400),
-          achievements: e.achievements.map((a) => a.text).slice(0, 6),
-          skills: e.skills,
-        })),
-      });
+        45_000,
+      );
       promptVersions.omissions = res.promptVersion;
       const expIds = new Set(profile.experiences.map((e) => e.id));
       const reqIds = new Set(openGaps.map((g) => g.requirementId));
       const seen = new Set<string>();
-      omissionHints = res.output.hints
+      const fromAi = res.output.hints
         .filter((h) => reqIds.has(h.requirementId) && h.question.trim())
         .filter((h) => {
           if (seen.has(h.requirementId)) return false;
@@ -181,11 +193,12 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
           reason: h.reason.trim(),
           skills: h.skills.filter(Boolean).slice(0, 8),
         }));
-      if (omissionHints.length === 0) omissionHints = heuristicOmissionHints(requirements, openGaps, profile);
+      if (fromAi.length) omissionHints = fromAi;
     } catch (error) {
-      if (!(error instanceof AiUnavailableError)) notes.push(`Hint omissioni AI falliti: ${(error as Error).message}`);
+      if (!(error instanceof AiUnavailableError)) notes.push(`Hint omissioni AI saltati: ${(error as Error).message}`);
     }
   }
+  progress(96, "Salvataggio del fit report…");
 
   return {
     id: newId("fit"),
@@ -203,4 +216,20 @@ export async function evaluateJob({ job, profile, profileVersion, config, gatewa
     omissionHints,
     createdAt: nowIso(),
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timeout ${ms}ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }

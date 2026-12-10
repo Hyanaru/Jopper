@@ -1,16 +1,39 @@
 import type { FitReport } from "@jopper/domain";
-import { evaluateJob } from "@jopper/scoring";
+import { evaluateJob, type EvaluateProgress } from "@jopper/scoring";
 import type { JopperContext } from "./context";
 import { enrichPartialJob } from "./discovery-service";
 
-export async function evaluateAndStore(ctx: JopperContext, jobId: string): Promise<FitReport> {
+export interface EvaluateAndStoreOptions {
+  onProgress?: (progress: EvaluateProgress) => void;
+}
+
+export async function evaluateAndStore(ctx: JopperContext, jobId: string, options: EvaluateAndStoreOptions = {}): Promise<FitReport> {
+  const progress = (percent: number, label: string) => options.onProgress?.({ percent, label });
   let job = ctx.store.jobs.get(jobId);
   if (!job) throw new Error("Offerta non trovata");
-  if (job.descriptionIsPartial) job = await enrichPartialJob(ctx, jobId);
+  progress(8, "Preparazione offerta…");
+  if (job.descriptionIsPartial) {
+    progress(12, "Recupero descrizione completa…");
+    job = await enrichPartialJob(ctx, jobId);
+  }
   const { version, profile } = ctx.profile();
   if (version === 0) throw new Error("Salva prima il profilo: la valutazione confronta l'offerta con le tue evidenze");
-  const report = await evaluateJob({ job, profile, profileVersion: version, config: ctx.store.settings.get().scoring, gateway: ctx.gateway() });
+  progress(15, "Avvio valutazione…");
+  const report = await evaluateJob({
+    job,
+    profile,
+    profileVersion: version,
+    config: ctx.store.settings.get().scoring,
+    gateway: ctx.gateway(),
+    onProgress: options.onProgress,
+  });
+  progress(98, "Aggiornamento stato offerta…");
   ctx.store.fitReports.save(report);
-  if (job.status === "new") ctx.store.jobs.setStatus(job.id, report.decision === "skip" ? "skipped" : "evaluated", "system");
+  // Keep pipeline statuses; only sync triage between new / evaluated / skipped.
+  const nextStatus = report.decision === "skip" ? "skipped" : "evaluated";
+  if (job.status === "new" || job.status === "evaluated" || job.status === "skipped") {
+    if (job.status !== nextStatus) ctx.store.jobs.setStatus(job.id, nextStatus, "system");
+  }
+  progress(100, "Completata");
   return report;
 }
