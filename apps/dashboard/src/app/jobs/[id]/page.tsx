@@ -4,11 +4,11 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { buildEvidenceIndex } from "@jopper/domain";
 import { DecisionBadge, remoteLabel, statusLabel } from "@/components/badges";
-import { EvaluateProgressBanner, evaluateTaskView } from "@/components/jobs/evaluate-progress";
+import { EvaluateProgressBanner } from "@/components/jobs/evaluate-progress";
+import { evaluateTaskView } from "@/components/jobs/evaluate-progress-shared";
 import { FitReportView } from "@/components/jobs/fit-report";
 import { JobActions } from "@/components/jobs/job-actions";
 import { Badge } from "@/components/ui/badge";
-import { LiveRefresh } from "@/components/live-refresh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getContext } from "@/lib/server";
 
@@ -31,12 +31,10 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const evidence = Object.fromEntries(buildEvidenceIndex(profile).map((e) => [e.id, e.text]));
   const evaluateTask = ctx.store.tasks.list(40).find((t) => t.type === "evaluate" && t.payload.jobId === id && (t.status === "queued" || t.status === "running")) ?? null;
   const progress = evaluateTaskView(evaluateTask);
-  const pending = Boolean(progress);
 
   return (
     <div className="space-y-6">
-      <LiveRefresh active={pending} intervalMs={1500} />
-      {progress ? <EvaluateProgressBanner task={progress} /> : null}
+      {progress ? <EvaluateProgressBanner jobId={id} initial={progress} /> : null}
       <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Offerte
       </Link>
@@ -71,7 +69,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           hasReport={Boolean(report)}
           applicationId={application?.id ?? null}
           profileReady={version > 0}
-          evaluatePending={pending}
+          evaluatePending={Boolean(progress)}
         />
       </div>
 

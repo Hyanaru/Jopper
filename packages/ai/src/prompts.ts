@@ -184,6 +184,58 @@ export const omissionHintsPrompt: PromptDefinition<OmissionHintsInput, OmissionH
 };
 
 // ---------------------------------------------------------------------------
+// Enrich a user-confirmed fact for profile + vault (no invention)
+// ---------------------------------------------------------------------------
+
+export const FactEnrichmentOutput = z.object({
+  primaryFact: z.string(),
+  additionalFacts: z.array(z.string()).max(4).default([]),
+  metrics: z.string().default(""),
+  skills: z.array(z.string()).max(12).default([]),
+  /** Transversal capability labels useful across job families, derived only from stated work. */
+  capabilityTags: z.array(z.string()).max(12).default([]),
+  vault: z.object({
+    summary: z.string(),
+    activities: z.array(z.string()).max(8).default([]),
+    outcomes: z.array(z.string()).max(6).default([]),
+    /** Role families this evidence can support (e.g. Delivery Manager, Technical Lead), not invented titles held. */
+    adaptableTo: z.array(z.string()).max(8).default([]),
+  }),
+  uncertainties: z.array(z.string()).default([]),
+});
+export type FactEnrichmentOutput = z.infer<typeof FactEnrichmentOutput>;
+
+export interface FactEnrichmentInput {
+  rawText: string;
+  metricsHint: string;
+  skillsHint: string[];
+  experience: { title: string; company: string; period: string; description: string; existingAchievements: string[]; skills: string[] };
+  job: { title: string; company: string };
+  requirement: string;
+}
+
+export const enrichFactPrompt: PromptDefinition<FactEnrichmentInput, FactEnrichmentOutput> = {
+  id: "vault.enrich_fact",
+  version: "1",
+  system:
+    "Trasformi una conferma dell'utente in materiale riutilizzabile per profilo e vault. " +
+    "Obiettivo: vault poliedrico (stesso fatto utile per più figure), senza inventare. " +
+    "primaryFact e additionalFacts: italiano, registro impersonale/nominale " +
+    "(es. «Gestione della commessa e monitoraggio KPI…»), mai terza persona (vietato Progetta/Guida/Implementa). " +
+    "Se il testo grezzo contiene più attività distinte, spezzale in additionalFacts; altrimenti lascia additionalFacts vuoto. " +
+    "metrics: solo numeri/risultati già presenti nel testo. skills e capabilityTags: etichette derivate dal detto " +
+    "(es. da gestione commessa/KPI → «Project management», «Delivery», «KPI»). " +
+    "vault.summary: 1-2 frasi che inquadrano il fatto nel ruolo documentato. " +
+    "vault.activities/outcomes: elenco atomico solo da quanto scritto. " +
+    "vault.adaptableTo: famiglie di ruolo per cui QUESTA evidenza è spendibile (non titoli che l'utente avrebbe avuto). " +
+    "uncertainties: ambiguità da non forzare. " +
+    `${NO_INVENTION} ${PLACEHOLDERS}`,
+  render: (input) => JSON.stringify(input, null, 1),
+  schema: FactEnrichmentOutput,
+  sentFields: () => ["rawText", "experience", "job.title", "job.company", "requirement"],
+};
+
+// ---------------------------------------------------------------------------
 // Tailored CV
 // ---------------------------------------------------------------------------
 

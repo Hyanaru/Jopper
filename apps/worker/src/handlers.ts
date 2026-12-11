@@ -44,6 +44,7 @@ export async function handleTask(ctx: JopperContext, task: Task, log: Logger): P
       ctx.store.tasks.setProgress(task.id, { percent: 10, label: "Worker avviato…" });
       const report = await evaluateAndStore(ctx, jobId, {
         onProgress: (progress) => ctx.store.tasks.setProgress(task.id, progress),
+        keepVisible: Boolean(task.payload.keepVisible),
       });
       log.info(`Valutata ${job.title} @ ${job.company}: ${report.decision} (${Math.round(report.scores.total * 100)})`);
       return { decision: report.decision, total: report.scores.total, title: job.title, company: job.company };

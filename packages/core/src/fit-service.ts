@@ -5,6 +5,11 @@ import { enrichPartialJob } from "./discovery-service";
 
 export interface EvaluateAndStoreOptions {
   onProgress?: (progress: EvaluateProgress) => void;
+  /**
+   * When true (UI-triggered evaluate), keep the job in Attive even if the fit decision is skip.
+   * Auto-discovery can still move brand-new jobs to skipped for triage.
+   */
+  keepVisible?: boolean;
 }
 
 export async function evaluateAndStore(ctx: JopperContext, jobId: string, options: EvaluateAndStoreOptions = {}): Promise<FitReport> {
@@ -30,7 +35,8 @@ export async function evaluateAndStore(ctx: JopperContext, jobId: string, option
   progress(98, "Aggiornamento stato offerta…");
   ctx.store.fitReports.save(report);
   // Keep pipeline statuses; only sync triage between new / evaluated / skipped.
-  const nextStatus = report.decision === "skip" ? "skipped" : "evaluated";
+  // keepVisible: studying a fit from the UI must not hide the offer from Attive.
+  const nextStatus = report.decision === "skip" && !options.keepVisible ? "skipped" : "evaluated";
   if (job.status === "new" || job.status === "evaluated" || job.status === "skipped") {
     if (job.status !== nextStatus) ctx.store.jobs.setStatus(job.id, nextStatus, "system");
   }

@@ -67,7 +67,7 @@ export function OmissionHintCard({
                 </div>
               ) : null}
               <div className="space-y-1.5">
-                <Label htmlFor={`omit-text-${hint.id}`}>Fatto da salvare (registro impersonale)</Label>
+                <Label htmlFor={`omit-text-${hint.id}`}>Cosa confermi (anche note grezze)</Label>
                 <Textarea
                   id={`omit-text-${hint.id}`}
                   value={text}
@@ -76,6 +76,9 @@ export function OmissionHintCard({
                   className={cn("text-sm")}
                   placeholder="Gestione della commessa e monitoraggio KPI…"
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  L&apos;AI rielabora in bullet impersonale, skill trasversali e nota vault — senza inventare.
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -99,7 +102,7 @@ export function OmissionHintCard({
                   }
                 >
                   <Check />
-                  {pending ? "Salvataggio…" : "Salva su vault e profilo"}
+                  {pending ? "Elaborazione…" : "Elabora e salva nel vault"}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
                   Annulla

@@ -11,7 +11,11 @@ export async function evaluateJobAction(jobId: string) {
     if (ctx.profile().version === 0) throw new Error("Salva prima il profilo: la valutazione confronta l'offerta con le tue evidenze");
     // Run on the worker so Rivaluta does not block the UI on multi-step Cursor calls.
     if (!ctx.store.tasks.hasPending("evaluate", "jobId", jobId)) {
-      ctx.store.tasks.enqueue("evaluate", { jobId, _progress: { percent: 5, label: "In coda nel worker…" } });
+      ctx.store.tasks.enqueue("evaluate", {
+        jobId,
+        keepVisible: true,
+        _progress: { percent: 5, label: "In coda nel worker…" },
+      });
     }
     revalidatePath(`/jobs/${jobId}`);
     revalidatePath("/jobs");
@@ -34,13 +38,17 @@ export async function acceptOmissionAction(input: {
     });
     const ctx = await getContext();
     if (!ctx.store.tasks.hasPending("evaluate", "jobId", input.jobId)) {
-      ctx.store.tasks.enqueue("evaluate", { jobId: input.jobId, _progress: { percent: 5, label: "In coda nel worker…" } });
+      ctx.store.tasks.enqueue("evaluate", {
+        jobId: input.jobId,
+        keepVisible: true,
+        _progress: { percent: 5, label: "In coda nel worker…" },
+      });
     }
     revalidatePath(`/jobs/${input.jobId}`);
     revalidatePath("/jobs");
     revalidatePath("/profile");
     return result;
-  }, "Fatto salvato: rivalutazione in coda");
+  }, "Fatto elaborato nel vault: rivalutazione in coda");
 }
 
 /** The only path from a job to an application: an explicit user action. */

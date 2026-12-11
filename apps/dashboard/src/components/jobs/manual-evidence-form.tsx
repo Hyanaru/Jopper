@@ -39,7 +39,9 @@ export function ManualEvidenceForm({
 
   return (
     <div className="space-y-3 rounded-lg border bg-card p-3">
-      <p className="text-xs text-muted-foreground">Va nel vault come nota e come risultato dell&apos;esperienza scelta. Poi il fit viene ricalcolato.</p>
+      <p className="text-xs text-muted-foreground">
+        L&apos;AI rielabora il testo in evidenze impersonali, skill trasversali e nota vault (senza inventare). Poi il fit viene ricalcolato.
+      </p>
       <div className="space-y-1.5">
         <Label htmlFor={`manual-exp-${requirementId}`}>Esperienza</Label>
         <Select value={experienceId} onValueChange={setExperienceId}>
@@ -56,7 +58,7 @@ export function ManualEvidenceForm({
         </Select>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor={`manual-text-${requirementId}`}>Fatto (impersonale)</Label>
+        <Label htmlFor={`manual-text-${requirementId}`}>Cosa confermi (anche note grezze)</Label>
         <Textarea
           id={`manual-text-${requirementId}`}
           value={text}
@@ -80,7 +82,7 @@ export function ManualEvidenceForm({
             })
           }
         >
-          {pending ? "Salvataggio…" : "Salva su vault e profilo"}
+          {pending ? "Elaborazione…" : "Elabora e salva nel vault"}
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
           Annulla

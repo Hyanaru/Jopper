@@ -37,4 +37,4 @@ Progettazione e sviluppo di backend REST API per sito web e applicazione mobile 
 
 ## When editing product code
 
-Keep `packages/ai` `cv.tailor` and `packages/documents` quality checks aligned with this register. Do not reintroduce «verbo d'azione» for Italian CV bullets.
+Keep `packages/ai` `cv.tailor`, `vault.enrich_fact`, and `packages/documents` quality checks aligned with this register. Do not reintroduce «verbo d'azione» for Italian CV bullets.
